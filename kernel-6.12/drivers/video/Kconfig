@@ -28,6 +28,7 @@ config VIDEO
 
 source "drivers/auxdisplay/Kconfig"
 source "drivers/gpu/arm/Kconfig"
+source "drivers/gpu/exynos/g2d/Kconfig"
 
 if HAS_IOMEM
 

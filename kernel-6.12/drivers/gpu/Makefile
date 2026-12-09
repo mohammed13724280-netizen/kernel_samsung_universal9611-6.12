@@ -4,5 +4,6 @@
 # to ensure this currently.
 obj-y			+= host1x/ drm/ vga/
 obj-$(CONFIG_MALI_DDK_VERSION)	+= arm/
+obj-$(CONFIG_EXYNOS_GRAPHICS_G2D) += exynos/g2d/
 obj-$(CONFIG_IMX_IPUV3_CORE)	+= ipu-v3/
 obj-$(CONFIG_TRACE_GPU_MEM)		+= trace/
