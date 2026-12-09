@@ -487,7 +487,6 @@ s5pv210_pinctrl_set_eint_wakeup_mask(struct samsung_pinctrl_drv_data *drvdata,
 		return;
 	}
 
-
 	clk_base = (void __iomem *) drvdata->retention_ctrl->priv;
 
 	__raw_writel(*irq_chip->eint_wake_mask_value,

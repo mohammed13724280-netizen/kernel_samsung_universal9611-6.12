@@ -721,8 +721,6 @@ static const struct iio_chan_spec exynos_adc_iio_channels[] = {
 	ADC_CHANNEL(9, "adc9"),
 };
 
-
-
 static int exynos_adc_ts_open(struct input_dev *dev)
 {
 	struct exynos_adc *info = input_get_drvdata(dev);
@@ -807,7 +805,6 @@ static int exynos_adc_probe(struct platform_device *pdev)
 	info->regs = devm_platform_ioremap_resource(pdev, 0);
 	if (IS_ERR(info->regs))
 		return PTR_ERR(info->regs);
-
 
 	if (info->data->needs_adc_phy) {
 		info->pmu_map = syscon_regmap_lookup_by_phandle(

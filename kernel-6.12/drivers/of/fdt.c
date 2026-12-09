@@ -1184,7 +1184,6 @@ bool __init early_init_dt_verify(void *dt_virt, phys_addr_t dt_phys)
 	return true;
 }
 
-
 void __init early_init_dt_scan_nodes(void)
 {
 	int rc;

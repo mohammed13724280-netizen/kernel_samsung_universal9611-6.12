@@ -5472,7 +5472,6 @@ const char *of_clk_get_parent_name(const struct device_node *np, int index)
 		}
 	}
 
-
 	of_node_put(clkspec.np);
 	return clk_name;
 }

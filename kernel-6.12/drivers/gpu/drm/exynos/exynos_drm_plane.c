@@ -4,7 +4,6 @@
  * Authors: Joonyoung Shim <jy0922.shim@samsung.com>
  */
 
-
 #include <drm/drm_atomic.h>
 #include <drm/drm_atomic_helper.h>
 #include <drm/drm_blend.h>

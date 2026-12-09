@@ -1268,7 +1268,6 @@ static void request_firmware_work_func(struct work_struct *work)
 	kfree(fw_work);
 }
 
-
 static int _request_firmware_nowait(
 	struct module *module, bool uevent,
 	const char *name, struct device *device, gfp_t gfp, void *context,

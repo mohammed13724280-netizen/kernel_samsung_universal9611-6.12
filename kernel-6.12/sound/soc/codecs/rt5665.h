@@ -425,8 +425,6 @@
 #define RT5665_SCAN_MODE_CTRL			0x07f0
 #define RT5665_I2C_MODE				0x07fa
 
-
-
 /* global definition */
 #define RT5665_L_MUTE				(0x1 << 15)
 #define RT5665_L_MUTE_SFT			15
@@ -625,7 +623,6 @@
 #define RT5665_STO1_ADCR_SRC_SFT		2
 #define RT5665_STO1_DD_R_SRC_MASK		(0x3)
 #define RT5665_STO1_DD_R_SRC_SFT		0
-
 
 /* Mono1 ADC Mixer control (0x0027) */
 #define RT5665_M_MONO_ADC_L1			(0x1 << 15)
@@ -1225,7 +1222,6 @@
 #define RT5665_DMIC_1_DP_GPIO4			(0x0 << 1)
 #define RT5665_DMIC_1_DP_IN2N			(0x1 << 1)
 
-
 /* Digital Microphone Control 1 (0x006f) */
 #define RT5665_DMIC_2L_LH_MASK			(0x1 << 3)
 #define RT5665_DMIC_2L_LH_SFT			3
@@ -1374,7 +1370,6 @@
 #define RT5665_TDM_OUT_LEN_24			(0x2 << 4)
 #define RT5665_TDM_OUT_LEN_32			(0x3 << 4)
 
-
 /* TDM control 2 (0x0079) */
 #define RT5665_I2S1_1_DS_ADC_SLOT01_SFT		14
 #define RT5665_I2S1_1_DS_ADC_SLOT23_SFT		12
@@ -1408,7 +1403,6 @@
 #define RT5665_PLL1_SRC_BCLK3			(0x3 << 8)
 #define RT5665_PLL1_PD_MASK			(0x7 << 4)
 #define RT5665_PLL1_PD_SFT			4
-
 
 #define RT5665_PLL_INP_MAX			40000000
 #define RT5665_PLL_INP_MIN			256000
@@ -1646,7 +1640,6 @@
 #define RT5665_I2S3_M_PD_MASK			(0x7 << 0)
 #define RT5665_I2S3_M_PD_SFT			0
 
-
 /* EQ Control 1 (0x00b0) */
 #define RT5665_EQ_SRC_DAC			(0x0 << 15)
 #define RT5665_EQ_SRC_ADC			(0x1 << 15)
@@ -1724,7 +1717,6 @@
 #define RT5665_GP8_PIN_DMIC2_SCL		(0x2 << 1)
 #define RT5665_GP8_PIN_DACDAT2_2		(0x3 << 1)
 
-
 /* GPIO Control 2 (0x00c1)*/
 #define RT5665_GP9_PIN_MASK			(0x3 << 14)
 #define RT5665_GP9_PIN_SFT			14
@@ -1773,7 +1765,6 @@
 #define RT5665_GP6_OUT_MASK			(0x1)
 #define RT5665_GP6_OUT_H			(0x0)
 #define RT5665_GP6_OUT_L			(0x1)
-
 
 /* GPIO Control 3 (0x00c2) */
 #define RT5665_GP7_PF_MASK			(0x1 << 15)

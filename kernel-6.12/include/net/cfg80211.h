@@ -40,7 +40,6 @@
  * use restrictions.
  */
 
-
 /**
  * DOC: Device registration
  *
@@ -735,7 +734,6 @@ static inline void wiphy_read_of_freq_limits(struct wiphy *wiphy)
 }
 #endif /* !CONFIG_OF */
 
-
 /*
  * Wireless hardware/device configuration structures and methods
  */
@@ -847,7 +845,6 @@ struct cfg80211_bitrate_mask {
 		enum nl80211_he_ltf he_ltf;
 	} control[NUM_NL80211_BANDS];
 };
-
 
 /**
  * struct cfg80211_tid_cfg - TID specific configuration
@@ -1530,7 +1527,6 @@ struct cfg80211_ap_settings {
 
 	ANDROID_KABI_RESERVE(1);
 };
-
 
 /**
  * struct cfg80211_ap_update - AP configuration update
@@ -2225,7 +2221,6 @@ struct cfg80211_sar_specs {
 	u32 num_sub_specs;
 	struct cfg80211_sar_sub_specs sub_specs[] __counted_by(num_sub_specs);
 };
-
 
 /**
  * struct cfg80211_sar_freq_ranges - sar frequency ranges
@@ -3040,7 +3035,6 @@ static inline const u8 *ieee80211_bss_get_ie(struct cfg80211_bss *bss, u8 id)
 {
 	return (const void *)ieee80211_bss_get_elem(bss, id);
 }
-
 
 /**
  * struct cfg80211_auth_request - Authentication request data
@@ -4695,7 +4689,6 @@ struct cfg80211_ops {
 	int	(*stop_ap)(struct wiphy *wiphy, struct net_device *dev,
 			   unsigned int link_id);
 
-
 	int	(*add_station)(struct wiphy *wiphy, struct net_device *dev,
 			       const u8 *mac,
 			       struct station_parameters *params);
@@ -5490,7 +5483,6 @@ struct wiphy_radio_freq_range {
 	u32 start_freq;
 	u32 end_freq;
 };
-
 
 /**
  * struct wiphy_radio - physical radio of a wiphy
@@ -6832,7 +6824,6 @@ ieee80211_radiotap_iterator_init(struct ieee80211_radiotap_iterator *iterator,
 
 int
 ieee80211_radiotap_iterator_next(struct ieee80211_radiotap_iterator *iterator);
-
 
 extern const unsigned char rfc1042_header[6];
 extern const unsigned char bridge_tunnel_header[6];
@@ -9666,7 +9657,6 @@ void cfg80211_pmsr_complete(struct wireless_dev *wdev,
  */
 bool cfg80211_iftype_allowed(struct wiphy *wiphy, enum nl80211_iftype iftype,
 			     bool is_4addr, u8 check_swif);
-
 
 /**
  * cfg80211_assoc_comeback - notification of association that was

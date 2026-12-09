@@ -1980,7 +1980,6 @@ static SOC_ENUM_SINGLE_DECL(
 static const struct snd_kcontrol_new rt5665_mono_adc_l2_mux =
 	SOC_DAPM_ENUM("Mono ADC L2 Source", rt5665_mono_adc_l2_enum);
 
-
 /* MONO ADC L1 Source */
 /* MX-27 [13] */
 static const char * const rt5665_mono_adc_l1_src[] = {
@@ -2084,7 +2083,6 @@ static SOC_ENUM_SINGLE_DECL(
 
 static const struct snd_kcontrol_new rt5665_mono_dmic_r_mux =
 	SOC_DAPM_ENUM("Mono DMIC R Source", rt5665_mono_dmic_r_enum);
-
 
 /* STO2 ADC1 Source */
 /* MX-28 [13] [5] */
@@ -2323,7 +2321,6 @@ static SOC_ENUM_SINGLE_DECL(
 
 static const struct snd_kcontrol_new rt5665_pdm_r_mux =
 	SOC_DAPM_ENUM("PDM R Source", rt5665_pdm_r_enum);
-
 
 /* I2S1 TDM ADCDAT Source */
 /* MX-7a[10] */
@@ -2782,7 +2779,6 @@ static const struct snd_soc_dapm_widget rt5665_dapm_widgets[] = {
 		RT5665_PWR_BST4_P_BIT, 0, NULL, 0),
 	SND_SOC_DAPM_SUPPLY("CBJ Power", RT5665_PWR_ANLG_3,
 		RT5665_PWR_CBJ_BIT, 0, NULL, 0),
-
 
 	/* Input Volume */
 	SND_SOC_DAPM_PGA("INL VOL", RT5665_PWR_VOL, RT5665_PWR_IN_L_BIT,
@@ -3624,7 +3620,6 @@ static const struct snd_soc_dapm_route rt5665_dapm_routes[] = {
 	{"TDM1 slot 67 Data Mux", "4321", "IF1_1_ADC1 Mux"},
 	{"TDM1 slot 67 Data Mux", NULL, "I2S1_1"},
 
-
 	{"TDM2 slot 01 Data Mux", "1234", "IF1_2_ADC1 Mux"},
 	{"TDM2 slot 01 Data Mux", "1243", "IF1_2_ADC1 Mux"},
 	{"TDM2 slot 01 Data Mux", "1324", "IF1_2_ADC1 Mux"},
@@ -4096,7 +4091,6 @@ static int rt5665_set_tdm_slot(struct snd_soc_dai *dai, unsigned int tx_mask,
 
 	return 0;
 }
-
 
 static int rt5665_hw_params(struct snd_pcm_substream *substream,
 	struct snd_pcm_hw_params *params, struct snd_soc_dai *dai)
@@ -4614,7 +4608,6 @@ static const struct snd_soc_component_driver soc_component_dev_rt5665 = {
 	.use_pmdown_time	= 1,
 	.endianness		= 1,
 };
-
 
 static const struct regmap_config rt5665_regmap = {
 	.reg_bits = 16,

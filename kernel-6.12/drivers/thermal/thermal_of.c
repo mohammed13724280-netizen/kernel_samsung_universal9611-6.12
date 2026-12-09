@@ -104,7 +104,7 @@ static struct thermal_trip *thermal_of_trips_init(struct device_node *np, int *n
 	int ret, count;
 
 	*ntrips = 0;
-	
+
 	trips = of_get_child_by_name(np, "trips");
 	if (!trips)
 		return NULL;

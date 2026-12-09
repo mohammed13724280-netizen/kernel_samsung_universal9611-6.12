@@ -2600,7 +2600,6 @@ static const struct kobj_type device_ktype = {
 	.get_ownership	= device_get_ownership,
 };
 
-
 static int dev_uevent_filter(const struct kobject *kobj)
 {
 	const struct kobj_type *ktype = get_ktype(kobj);
@@ -4380,7 +4379,6 @@ void root_device_unregister(struct device *dev)
 	device_unregister(dev);
 }
 EXPORT_SYMBOL_GPL(root_device_unregister);
-
 
 static void device_create_release(struct device *dev)
 {

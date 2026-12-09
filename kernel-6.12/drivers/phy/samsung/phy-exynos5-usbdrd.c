@@ -293,7 +293,6 @@
 #define HS_TX_COEF_MAP_0_SSTX_LEVEL		GENMASK(11, 6)
 #define HS_TX_COEF_MAP_0_SSTX_PRE_SHOOT		GENMASK(5, 0)
 
-
 #define KHZ	1000
 #define MHZ	(KHZ * KHZ)
 

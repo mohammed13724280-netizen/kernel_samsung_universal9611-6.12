@@ -52,7 +52,6 @@
 				 UFSHCD_ERROR_MASK |\
 				 MCQ_CQ_EVENT_STATUS)
 
-
 /* UIC command timeout, unit: ms */
 enum {
 	UIC_CMD_TIMEOUT_DEFAULT	= 500,
@@ -5326,7 +5325,6 @@ static void ufshcd_lu_init(struct ufs_hba *hba, struct scsi_device *sdev)
 	if (desc_buf[UNIT_DESC_PARAM_UNIT_INDEX] == UFS_UPIU_RPMB_WLUN &&
 	    desc_buf[RPMB_UNIT_DESC_PARAM_REGION_EN] & BIT(4))
 		hba->dev_info.b_advanced_rpmb_en = true;
-
 
 	kfree(desc_buf);
 set_qdepth:
