@@ -1,0 +1,636 @@
+// SPDX-License-Identifier: GPL-2.0
+
+/dts-v1/;
+
+#include "exynos9611.dtsi"
+#include <dt-bindings/clock/samsung,exynos9610-cmu.h>
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/thermal/thermal.h>
+
+/ {
+	model = "Samsung Galaxy M31 (SM-M315F) based on Exynos9611";
+	compatible = "samsung,m31", "samsung,exynos9610";
+
+	chosen {
+		#address-cells = <2>;
+		#size-cells = <1>;
+		ranges;
+		bootargs = "console=tty0 loglevel=7 printk.time=1";
+
+		framebuffer@ca000000 {
+			compatible = "simple-framebuffer";
+			reg = <0x0 0xca000000 0x9a4000>;
+			width = <1080>;
+			height = <2340>;
+			stride = <4320>;
+			format = "a8r8g8b8";
+		};
+	};
+
+	memory@80000000 {
+		device_type = "memory";
+		reg = <0x0 0x80000000 0x3ab00000>,
+		      <0x0 0xc0000000 0x20000000>,
+		      <0x0 0xe1900000 0x1e700000>,
+		      <0x8 0x80000000 0x80000000>,
+		      <0x9 0x00000000 0x80000000>;
+	};
+
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <1>;
+		ranges;
+
+		boot_fb: framebuffer@ca000000 {
+			reg = <0x0 0xca000000 0x9a4000>;
+			iommu-addresses = <&decon 0x0 0xca000000 0x9a4000>;
+			no-map;
+		};
+
+		cma_reserved: linux,cma {
+			compatible = "shared-dma-pool";
+			reusable;
+			size = <0x4000000>;
+			alloc-ranges = <0x0 0x80000000 0x80000000>;
+			linux,cma-default;
+		};
+
+		el2_code@87000000 {
+			reg = <0x0 0x87000000 0x200000>;
+		};
+
+		el2_earlymem@97de00000 {
+			reg = <0x9 0x7de00000 0x2200000>;
+		};
+
+		sec_debug_magic@80000000 {
+			reg = <0x0 0x80000000 0x1000>;
+			no-map;
+		};
+
+		seclog@c0000000 {
+			reg = <0x0 0xc0000000 0x80000>;
+			no-map;
+		};
+
+		camera_contig@db900000 {
+			reg = <0x0 0xdb900000 0x700000>;
+			no-map;
+		};
+
+		secure_camera@e1900000 {
+			reg = <0x0 0xe1900000 0x2000000>;
+			no-map;
+		};
+
+		abox@e9400000 {
+			reg = <0x0 0xe9400000 0x2800000>;
+			no-map;
+		};
+
+		modem_if@ed000000 {
+			reg = <0x0 0xed000000 0x8a00000>;
+			no-map;
+		};
+
+		cp_ram_logging@f5a00000 {
+			reg = <0x0 0xf5a00000 0x1e00000>;
+		};
+
+		debug_snapshot@f9000000 {
+			reg = <0x0 0xf9000000 0xd10000>;
+			no-map;
+		};
+
+		ramoops@f9d10000 {
+			compatible = "ramoops";
+			reg = <0x0 0xf9d10000 0x200000>;
+			no-map;
+			mem-type = <0>;
+			record-size = <0x80000>;
+			console-size = <0x100000>;
+			ftrace-size = <0>;
+			pmsg-size = <0x80000>;
+			max-reason = <0>;
+		};
+
+		debug_snapshot_kevents@f9f10000 {
+			reg = <0x0 0xf9f10000 0x800000>;
+			no-map;
+		};
+
+		gnss@fb000000 {
+			reg = <0x0 0xfb000000 0x800000>;
+			no-map;
+		};
+
+		chub@fd000000 {
+			reg = <0x0 0xfd000000 0x80000>;
+			no-map;
+		};
+	};
+
+	gpio-keys {
+		compatible = "gpio-keys";
+		label = "m31-keys";
+		pinctrl-names = "default";
+		pinctrl-0 = <&key_volup &key_voldown &key_power>;
+
+		volume-up {
+			label = "Volume Up";
+			linux,code = <KEY_VOLUMEUP>;
+			gpios = <&gpa1 5 GPIO_ACTIVE_LOW>;
+			wakeup-source;
+		};
+
+		volume-down {
+			label = "Volume Down";
+			linux,code = <KEY_VOLUMEDOWN>;
+			gpios = <&gpa1 6 GPIO_ACTIVE_LOW>;
+			wakeup-source;
+		};
+
+		power {
+			label = "Power";
+			linux,code = <KEY_POWER>;
+			gpios = <&gpa1 7 GPIO_ACTIVE_LOW>;
+			wakeup-source;
+		};
+	};
+
+	usb_vbus: regulator-usb-vbus {
+		compatible = "regulator-fixed";
+		regulator-name = "usb-vbus";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		regulator-always-on;
+	};
+
+	usb_vdd33: regulator-usb-vdd33 {
+		compatible = "regulator-fixed";
+		regulator-name = "usb-vdd33";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		regulator-always-on;
+	};
+
+	usb_vdd10: regulator-usb-vdd10 {
+		compatible = "regulator-fixed";
+		regulator-name = "usb-vdd10";
+		regulator-min-microvolt = <1000000>;
+		regulator-max-microvolt = <1000000>;
+		regulator-always-on;
+	};
+
+	usb_phy: phy@131d0000 {
+		compatible = "samsung,exynos9610-usbdrd-phy";
+		reg = <0x0 0x131d0000 0x200>;
+		clocks = <&cmu_usb CLK_GOUT_USB_USB30DRD_BUS_CLK_EARLY>,
+			 <&cmu_usb CLK_GOUT_USB_USB30DRD_ACLK_PHYCTRL_20>,
+			 <&cmu_usb CLK_GOUT_USB_USB30DRD_ACLK_PHYCTRL_30_0>,
+			 <&cmu_usb CLK_GOUT_USB_USB30DRD_ACLK_PHYCTRL_30_1>,
+			 <&oscclk>;
+		clock-names = "hsdrd", "usb20", "usb30_0", "usb30_1", "ref";
+		samsung,pmu-syscon = <&pmu_system_controller>;
+		vbus-supply = <&usb_vbus>;
+		vbus-boost-supply = <&usb_vbus>;
+		#phy-cells = <1>;
+		status = "okay";
+	};
+
+	usb: usb@13200000 {
+		compatible = "samsung,exynos9610-dwusb3";
+		reg = <0x0 0x13200000 0x10000>;
+		clocks = <&cmu_usb CLK_GOUT_USB_USB30DRD_BUS_CLK_EARLY>;
+		clock-names = "hsdrd";
+		vdd33-supply = <&usb_vdd33>;
+		vdd10-supply = <&usb_vdd10>;
+		#address-cells = <2>;
+		#size-cells = <1>;
+		ranges;
+		status = "okay";
+
+		usb_dwc3: dwc3 {
+			compatible = "snps,dwc3";
+			reg = <0x0 0x13200000 0x10000>;
+			interrupts = <GIC_SPI 186 IRQ_TYPE_LEVEL_HIGH>;
+			phys = <&usb_phy 0>;
+			phy-names = "usb2-phy";
+			dr_mode = "peripheral";
+			maximum-speed = "high-speed";
+			snps,dis-u2-freeclk-exists-quirk;
+			snps,dis_enblslpm_quirk;
+			snps,dis_rxdet_inp3_quirk;
+			snps,usb2-gadget-lpm-disable;
+			status = "okay";
+		};
+	};
+
+	reg_ufs_vcc: regulator-ufs-vcc {
+		compatible = "regulator-fixed";
+		regulator-name = "ufs-vcc";
+		gpio = <&gpg4 0 GPIO_ACTIVE_HIGH>;
+		regulator-boot-on;
+		enable-active-high;
+	};
+
+	ufs: ufs@13520000 {
+		compatible = "samsung,exynos9610-ufs";
+		reg = <0x0 0x13520000 0x200>,
+		      <0x0 0x13521100 0x200>,
+		      <0x0 0x13510000 0x8000>,
+		      <0x0 0x13530000 0x1000>;
+		reg-names = "hci", "vs_hci", "unipro", "ufsp";
+		interrupts = <GIC_SPI 157 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&cmu_fsys CLK_GOUT_FSYS_UFS_EMBD_ACLK>,
+			 <&cmu_fsys CLK_GOUT_FSYS_UFS_EMBD_UNIPRO_CLK>;
+		clock-names = "core_clk", "sclk_unipro_main";
+		freq-table-hz = <0 0>, <0 0>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&ufs_rst_n &ufs_refclk_out>;
+		phys = <&ufs_phy>;
+		phy-names = "ufs-phy";
+		vcc-supply = <&reg_ufs_vcc>;
+		vcc-fixed-regulator;
+		samsung,sysreg = <&sysreg_fsys 0x1010>;
+		dma-coherent;
+		status = "okay";
+	};
+
+	ufs_phy: ufs-phy@13524000 {
+		compatible = "samsung,exynos9610-ufs-phy";
+		reg = <0x0 0x13524000 0x800>;
+		reg-names = "phy-pma";
+		samsung,pmu-syscon = <&pmu_system_controller 0x724>;
+		clocks = <&oscclk_fsys>;
+		clock-names = "ref_clk";
+		#phy-cells = <0>;
+		status = "okay";
+	};
+
+	tsp_ldo_en: regulator-tsp-ldo-en {
+		compatible = "regulator-fixed";
+		regulator-name = "tsp_ldo_en";
+		regulator-min-microvolt = <3000000>;
+		regulator-max-microvolt = <3000000>;
+		gpio = <&gpg3 1 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-boot-on;
+	};
+
+	thermal-zones {
+		LITTLE {
+			polling-delay = <1000>;
+			polling-delay-passive = <0>;
+			thermal-sensors = <&tmu 1>;
+
+			trips {
+				pkg_alert0: pkg-alert-0 {
+					temperature = <76000>;
+					hysteresis = <5000>;
+					type = "active";
+				};
+				pkg_alert1: pkg-alert-1 {
+					temperature = <81000>;
+					hysteresis = <5000>;
+					type = "active";
+				};
+				pkg_alert2: pkg-alert-2 {
+					temperature = <91000>;
+					hysteresis = <5000>;
+					type = "active";
+				};
+				pkg_alert3: pkg-alert-3 {
+					temperature = <96000>;
+					hysteresis = <5000>;
+					type = "active";
+				};
+				pkg_alert4: pkg-alert-4 {
+					temperature = <101000>;
+					hysteresis = <5000>;
+					type = "active";
+				};
+				pkg_alert5: pkg-alert-5 {
+					temperature = <106000>;
+					hysteresis = <5000>;
+					type = "active";
+				};
+				pkg_hot: pkg-hot {
+					temperature = <110000>;
+					hysteresis = <5000>;
+					type = "hot";
+				};
+				pkg_crit: pkg-critical {
+					temperature = <115000>;
+					hysteresis = <0>;
+					type = "critical";
+				};
+			};
+
+			cooling-maps {
+				map0 {
+					trip = <&pkg_alert0>;
+					cooling-device = <&cpu0 0 0>;
+				};
+			};
+		};
+
+		G3D {
+			polling-delay = <1000>;
+			polling-delay-passive = <100>;
+			thermal-sensors = <&tmu 0>;
+			governor = "power_allocator";
+			sustainable-power = <1500>;
+
+			trips {
+				gpu_alert0: gpu-alert-0 {
+					temperature = <80000>;
+					hysteresis = <2000>;
+					type = "passive";
+				};
+				gpu_control_temp: gpu-control-temp {
+					temperature = <88000>;
+					hysteresis = <5000>;
+					type = "passive";
+				};
+				gpu_hot: gpu-hot {
+					temperature = <110000>;
+					hysteresis = <5000>;
+					type = "hot";
+				};
+				gpu_crit: gpu-critical {
+					temperature = <115000>;
+					hysteresis = <0>;
+					type = "critical";
+				};
+			};
+
+			cooling-maps {
+				map0 {
+					trip = <&gpu_control_temp>;
+					cooling-device = <&gpu THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+				};
+			};
+		};
+
+		ISP {
+			polling-delay = <1000>;
+			polling-delay-passive = <0>;
+			thermal-sensors = <&tmu 8>;
+
+			trips {
+				isp_alert0: isp-alert-0 {
+					temperature = <76000>;
+					hysteresis = <5000>;
+					type = "active";
+				};
+				isp_alert1: isp-alert-1 {
+					temperature = <81000>;
+					hysteresis = <5000>;
+					type = "active";
+				};
+				isp_alert2: isp-alert-2 {
+					temperature = <91000>;
+					hysteresis = <5000>;
+					type = "active";
+				};
+				hottest_hot: hottest-hot {
+					temperature = <110000>;
+					hysteresis = <5000>;
+					type = "hot";
+				};
+				hottest_crit: hottest-critical {
+					temperature = <115000>;
+					hysteresis = <0>;
+					type = "critical";
+				};
+			};
+		};
+
+		BIG {
+			polling-delay = <1000>;
+			polling-delay-passive = <50>;
+			thermal-sensors = <&tmu 2>;
+			governor = "power_allocator";
+			sustainable-power = <2500>;
+
+			trips {
+				big_switch_on: big-switch-on {
+					temperature = <63000>;
+					hysteresis = <2000>;
+					type = "passive";
+				};
+				big_control_temp: big-control-temp {
+					temperature = <83000>;
+					hysteresis = <5000>;
+					type = "passive";
+				};
+				big_alert0: big-alert-0 {
+					temperature = <95000>;
+					hysteresis = <5000>;
+					type = "active";
+				};
+				big_alert1: big-alert-1 {
+					temperature = <100000>;
+					hysteresis = <5000>;
+					type = "active";
+				};
+				big_alert2: big-alert-2 {
+					temperature = <105000>;
+					hysteresis = <5000>;
+					type = "active";
+				};
+				soc_hot: soc-hot {
+					temperature = <110000>;
+					hysteresis = <5000>;
+					type = "hot";
+				};
+				soc_crit: soc-critical {
+					temperature = <115000>;
+					hysteresis = <0>;
+					type = "critical";
+				};
+			};
+
+			cooling-maps {
+				map0 {
+					trip = <&big_control_temp>;
+					cooling-device = <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+				};
+			};
+		};
+	};
+};
+
+&pmu_system_controller {
+	reboot-mode {
+		compatible = "syscon-reboot-mode";
+		offset = <0x080c>;
+		mode-normal = <0x12345670>;
+		mode-download = <0x12345671>;
+		mode-recovery = <0x12345674>;
+		mode-bootloader = <0x1234567d>;
+	};
+};
+
+&pinctrl_alive {
+	key_volup: key-volup-pins {
+		samsung,pins = "gpa1-5";
+		samsung,pin-function = <0xf>;
+		samsung,pin-pud = <0>;
+		samsung,pin-drv = <0>;
+	};
+
+	key_voldown: key-voldown-pins {
+		samsung,pins = "gpa1-6";
+		samsung,pin-function = <0xf>;
+		samsung,pin-pud = <0>;
+		samsung,pin-drv = <0>;
+	};
+
+	key_power: key-power-pins {
+		samsung,pins = "gpa1-7";
+		samsung,pin-function = <0xf>;
+		samsung,pin-pud = <0>;
+		samsung,pin-drv = <0>;
+	};
+
+	attn_irq: attn-irq-pins {
+		samsung,pins = "gpa0-0";
+		samsung,pin-function = <0xf>;
+		samsung,pin-pud = <0>;
+		samsung,pin-drv = <0>;
+	};
+};
+
+&pinctrl_top {
+	decon_f_te_on: decon-f-te-on-pins {
+		samsung,pins = "gpc2-3";
+		samsung,pin-function = <0xf>;
+		samsung,pin-pud = <0>;
+	};
+};
+
+&i2c_1 {
+	status = "okay";
+
+	fuel_gauge: fuel-gauge@71 {
+		compatible = "siliconmitus,sm5713-fuelgauge";
+		reg = <0x71>;
+	};
+
+	charger: charger@49 {
+		compatible = "samsung,sm5713-charger";
+		reg = <0x49>;
+	};
+
+	muic: muic@25 {
+		compatible = "samsung,sm5713-muic";
+		reg = <0x25>;
+	};
+};
+
+&i2c_4 {
+	status = "okay";
+	samsung,i2c-max-bus-freq = <400000>;
+
+	touchscreen@48 {
+		compatible = "melfas,mss100";
+		reg = <0x48>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&attn_irq>;
+		interrupts-extended = <&gpa0 0 IRQ_TYPE_LEVEL_LOW>;
+		vdd-supply = <&tsp_ldo_en>;
+		panel = <&panel>;
+		melfas,event-format = <8>;
+	};
+};
+
+&dsim {
+	status = "okay";
+	samsung,cmd-underrun-lp-ref = <2076>;
+
+	panel: panel@0 {
+		compatible = "samsung,ea8076";
+		reg = <0>;
+		enable-gpios = <&gpg1 2 GPIO_ACTIVE_HIGH>,
+			       <&gpg2 4 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&gpg1 3 GPIO_ACTIVE_LOW>;
+	};
+};
+
+&decon {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&decon_f_te_on>;
+	memory-region = <&cma_reserved>, <&boot_fb>;
+
+	display-timings {
+		native-mode = <&panel_timing>;
+
+		panel_timing: timing0 {
+			clock-frequency = <153712000>;
+			hactive = <1080>;
+			vactive = <2340>;
+			hback-porch = <2>;
+			hfront-porch = <2>;
+			hsync-len = <2>;
+			vback-porch = <15>;
+			vfront-porch = <3>;
+			vsync-len = <1>;
+			hsync-active = <0>;
+			vsync-active = <0>;
+			de-active = <1>;
+			pixelclk-active = <0>;
+		};
+	};
+};
+
+&cpu0 {
+	capacity-dmips-mhz = <490>;
+	dynamic-power-coefficient = <450>;
+};
+
+&cpu1 {
+	capacity-dmips-mhz = <490>;
+	dynamic-power-coefficient = <450>;
+};
+
+&cpu2 {
+	capacity-dmips-mhz = <490>;
+	dynamic-power-coefficient = <450>;
+};
+
+&cpu3 {
+	capacity-dmips-mhz = <490>;
+	dynamic-power-coefficient = <450>;
+};
+
+&cpu4 {
+	capacity-dmips-mhz = <1024>;
+	dynamic-power-coefficient = <870>;
+};
+
+&cpu5 {
+	capacity-dmips-mhz = <1024>;
+	dynamic-power-coefficient = <870>;
+};
+
+&cpu6 {
+	capacity-dmips-mhz = <1024>;
+	dynamic-power-coefficient = <870>;
+};
+
+&cpu7 {
+	capacity-dmips-mhz = <1024>;
+	dynamic-power-coefficient = <870>;
+};
+
+&cpuclk {
+	status = "okay";
+};
+
+&cpuclk0 {
+	samsung,rail-floor-uv = <650000>;
+};

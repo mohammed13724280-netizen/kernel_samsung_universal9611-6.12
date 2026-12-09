@@ -14,6 +14,7 @@
 #include <linux/devfreq_cooling.h>
 #include <linux/energy_model.h>
 #include <linux/export.h>
+#include <linux/of.h>
 #include <linux/slab.h>
 #include <linux/pm_opp.h>
 #include <linux/pm_qos.h>
@@ -449,7 +450,11 @@ of_devfreq_cooling_register_power(struct device_node *np, struct devfreq *df,
 		goto free_table;
 
 	err = -ENOMEM;
-	name = kasprintf(GFP_KERNEL, "devfreq-%s", dev_name(dev));
+	if (of_machine_is_compatible("samsung,exynos9610") &&
+	    strstr(dev_name(dev), "gpu"))
+		name = kstrdup("thermal-gpufreq-0", GFP_KERNEL);
+	else
+		name = kasprintf(GFP_KERNEL, "devfreq-%s", dev_name(dev));
 	if (!name)
 		goto remove_qos_req;
 

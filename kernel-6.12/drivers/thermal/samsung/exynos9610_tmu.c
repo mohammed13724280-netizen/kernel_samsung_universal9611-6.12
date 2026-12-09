@@ -2,6 +2,7 @@
 
 #include <linux/bitops.h>
 #include <linux/clk.h>
+#include <linux/cpu.h>
 #include <linux/debugfs.h>
 #include <linux/io.h>
 #include <linux/module.h>
@@ -9,12 +10,18 @@
 #include <linux/platform_device.h>
 #include <linux/thermal.h>
 #include <linux/units.h>
+#include <linux/workqueue.h>
+
+#define EXYNOS9610_TMU_BIG_SENSOR		2
+#define EXYNOS9610_TMU_HOTPLUG_OUT_TEMP		96000
+#define EXYNOS9610_TMU_HOTPLUG_IN_TEMP		91000
 
 #define EXYNOS9610_TMU_REG_TRIMINFO0		0x00
 #define EXYNOS9610_TMU_REG_CONTROL		0x20
 #define EXYNOS9610_TMU_CORE_EN			BIT(0)
 #define EXYNOS9610_TMU_REG_CURRENT_TEMP0	0x40
-#define EXYNOS9610_TMU_REG_CURRENT_TEMP2	0x70
+#define EXYNOS9610_TMU_REG_CURRENT_TEMP1	0x44
+#define EXYNOS9610_TMU_REG_CURRENT_TEMP2	0x48
 
 #define EXYNOS9610_TMU_TEMP_MASK		GENMASK(8, 0)
 
@@ -30,20 +37,81 @@ struct exynos9610_tmu_point {
 static const struct exynos9610_tmu_point exynos9610_tmu_points[] = {
 	{ EXYNOS9610_TMU_REG_CURRENT_TEMP0, 0 },
 	{ EXYNOS9610_TMU_REG_CURRENT_TEMP0, 9 },
-	{ EXYNOS9610_TMU_REG_CURRENT_TEMP0 + 4, 0 },
-	{ EXYNOS9610_TMU_REG_CURRENT_TEMP0 + 4, 9 },
+	{ EXYNOS9610_TMU_REG_CURRENT_TEMP1, 0 },
+	{ EXYNOS9610_TMU_REG_CURRENT_TEMP1, 9 },
+	{ EXYNOS9610_TMU_REG_CURRENT_TEMP1, 18 },
 	{ EXYNOS9610_TMU_REG_CURRENT_TEMP2, 0 },
 	{ EXYNOS9610_TMU_REG_CURRENT_TEMP2, 9 },
-	{ EXYNOS9610_TMU_REG_CURRENT_TEMP2 + 4, 0 },
-	{ EXYNOS9610_TMU_REG_CURRENT_TEMP2 + 4, 9 },
+	{ EXYNOS9610_TMU_REG_CURRENT_TEMP2, 18 },
 };
 
 #define EXYNOS9610_TMU_SENSOR_MAX	ARRAY_SIZE(exynos9610_tmu_points)
 
 struct exynos9610_tmu {
+	struct device *dev;
 	void __iomem *base;
 	struct clk *clk;
 	u32 trim[ARRAY_SIZE(exynos9610_tmu_points)];
+	unsigned long isp_cdev_state;
+	struct thermal_cooling_device *isp_cdev;
+	struct work_struct hotplug_work;
+	bool big_hotplug_target;
+	bool big_hotplugged_out;
+};
+
+static void exynos9610_tmu_hotplug_work(struct work_struct *work)
+{
+	struct exynos9610_tmu *tmu =
+		container_of(work, struct exynos9610_tmu, hotplug_work);
+	bool offline = READ_ONCE(tmu->big_hotplug_target);
+	int cpu;
+
+	if (offline == tmu->big_hotplugged_out)
+		return;
+
+	for (cpu = 4; cpu < 8; cpu++) {
+		if (!cpu_possible(cpu))
+			continue;
+		if (offline && cpu_online(cpu))
+			remove_cpu(cpu);
+		else if (!offline && !cpu_online(cpu))
+			add_cpu(cpu);
+	}
+
+	tmu->big_hotplugged_out = offline;
+	dev_info(tmu->dev, "BIG cluster thermal hotplug %s\n",
+		 offline ? "out (96C)" : "in (91C)");
+}
+
+static int exynos9610_isp_cdev_get_max_state(struct thermal_cooling_device *cdev,
+					     unsigned long *state)
+{
+	*state = 1;
+	return 0;
+}
+
+static int exynos9610_isp_cdev_get_cur_state(struct thermal_cooling_device *cdev,
+					     unsigned long *state)
+{
+	struct exynos9610_tmu *tmu = cdev->devdata;
+
+	*state = tmu->isp_cdev_state;
+	return 0;
+}
+
+static int exynos9610_isp_cdev_set_cur_state(struct thermal_cooling_device *cdev,
+					     unsigned long state)
+{
+	struct exynos9610_tmu *tmu = cdev->devdata;
+
+	tmu->isp_cdev_state = state ? 1 : 0;
+	return 0;
+}
+
+static const struct thermal_cooling_device_ops exynos9610_isp_cdev_ops = {
+	.get_max_state = exynos9610_isp_cdev_get_max_state,
+	.get_cur_state = exynos9610_isp_cdev_get_cur_state,
+	.set_cur_state = exynos9610_isp_cdev_set_cur_state,
 };
 
 #define EXYNOS9610_TMU_HISTORY	3
@@ -80,8 +148,8 @@ static int exynos9610_tmu_get_temp(struct thermal_zone_device *tz, int *temp)
 		first = zone->sensor;
 		last = zone->sensor + 1;
 	} else {
-		first = 0;
-		last = EXYNOS9610_TMU_SENSOR_MAX;
+		first = 1;
+		last = 2;
 	}
 
 	for (i = first; i < last; i++) {
@@ -130,6 +198,18 @@ static int exynos9610_tmu_get_temp(struct thermal_zone_device *tz, int *temp)
 		      zone->last - EXYNOS9610_TMU_MAX_STEP,
 		      zone->last + EXYNOS9610_TMU_MAX_STEP);
 	zone->last = *temp;
+
+	if (zone->sensor == EXYNOS9610_TMU_BIG_SENSOR) {
+		if (*temp >= EXYNOS9610_TMU_HOTPLUG_OUT_TEMP &&
+		    !READ_ONCE(tmu->big_hotplug_target)) {
+			WRITE_ONCE(tmu->big_hotplug_target, true);
+			schedule_work(&tmu->hotplug_work);
+		} else if (*temp <= EXYNOS9610_TMU_HOTPLUG_IN_TEMP &&
+			   READ_ONCE(tmu->big_hotplug_target)) {
+			WRITE_ONCE(tmu->big_hotplug_target, false);
+			schedule_work(&tmu->hotplug_work);
+		}
+	}
 
 	return 0;
 }
@@ -186,6 +266,8 @@ static int exynos9610_tmu_probe(struct platform_device *pdev)
 	ctrl |= EXYNOS9610_TMU_CORE_EN;
 	writel(ctrl, tmu->base + EXYNOS9610_TMU_REG_CONTROL);
 
+	tmu->dev = dev;
+	INIT_WORK(&tmu->hotplug_work, exynos9610_tmu_hotplug_work);
 	platform_set_drvdata(pdev, tmu);
 
 	zones = 0;
@@ -214,6 +296,14 @@ static int exynos9610_tmu_probe(struct platform_device *pdev)
 				     "no thermal zones reference this sensor\n");
 
 	debugfs_create_file("raw", 0444, NULL, tmu, &exynos9610_tmu_raw_fops);
+
+	tmu->isp_cdev = thermal_cooling_device_register("thermal-isp-0", tmu,
+							&exynos9610_isp_cdev_ops);
+	if (IS_ERR(tmu->isp_cdev)) {
+		dev_warn(dev, "failed to register thermal-isp-0: %ld\n",
+			 PTR_ERR(tmu->isp_cdev));
+		tmu->isp_cdev = NULL;
+	}
 
 	dev_info(dev, "%u thermal zone(s), trim %08x %08x %08x\n", zones,
 		 tmu->trim[0], tmu->trim[2], tmu->trim[4]);
