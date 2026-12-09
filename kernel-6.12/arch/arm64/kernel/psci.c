@@ -36,10 +36,18 @@ static int __init cpu_psci_cpu_prepare(unsigned int cpu)
 	return 0;
 }
 
+void (*exynos9610_cpu_power_on_hook)(unsigned int cpu);
+EXPORT_SYMBOL_GPL(exynos9610_cpu_power_on_hook);
+
 static int cpu_psci_cpu_boot(unsigned int cpu)
 {
 	phys_addr_t pa_secondary_entry = __pa_symbol(secondary_entry);
-	int err = psci_ops.cpu_on(cpu_logical_map(cpu), pa_secondary_entry);
+	int err;
+
+	if (exynos9610_cpu_power_on_hook)
+		exynos9610_cpu_power_on_hook(cpu);
+
+	err = psci_ops.cpu_on(cpu_logical_map(cpu), pa_secondary_entry);
 	if (err && err != -EPERM)
 		pr_err("failed to boot CPU%d (%d)\n", cpu, err);
 

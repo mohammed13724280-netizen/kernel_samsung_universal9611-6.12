@@ -75,4 +75,39 @@ config SAMSUNG_PM_CHECK_CHUNKSIZE
 config EXYNOS_REGULATOR_COUPLER
 	bool "Exynos SoC Regulator Coupler" if COMPILE_TEST
 	depends on ARCH_EXYNOS || COMPILE_TEST
+
+config EXYNOS9610_CPUHP
+	bool "Exynos 9610/9611 CPU hotplug power sequencing"
+	depends on ARCH_EXYNOS || COMPILE_TEST
+	default ARCH_EXYNOS && ARM64
+	help
+	  Program the CPUCFG power gates around CPU hotplug on Samsung
+	  Exynos 9610/9611 SoCs. The PSCI implementation of the bootloader
+	  cannot power a core back up after CPU_OFF, so the power gate has to
+	  be handled by Linux before PSCI is asked to start the core.
+
+config EXYNOS9610_G3D_PD
+	tristate "Exynos 9610 G3D power-domain driver"
+	depends on ARCH_EXYNOS || COMPILE_TEST
+	default ARCH_EXYNOS && ARM64
+	help
+	  Power domain driver for the Mali-G72 power domain (PMU + 0x4060)
+	  on Exynos 9610/9611 SoCs.
+config EXYNOS_PM_QOS
+	bool "Exynos PM QoS constraint manager"
+	depends on ARCH_EXYNOS || COMPILE_TEST
+	default ARCH_EXYNOS && ARM64
+	help
+	  Exynos PM QoS framework for MIF/INT/BUS/DISP/CAM/AUD devfreq
+	  and BTS throughput constraints.
+
+config EXYNOS9610_PM
+	bool "Exynos 9610/9611 SYS_SLEEP (deep) suspend support"
+	depends on ARCH_EXYNOS && ARM64 && SUSPEND && ARM_PSCI_FW
+	default n
+	help
+	  Support true suspend-to-RAM (SYS_SLEEP) via PSCI v0.1 cpu_suspend
+	  and vendor PMUCAL sequences on Samsung Exynos 9610/9611 SoCs.
+	  Opt-in at runtime via /sys/module/exynos9610_pm/parameters/enable_deep.
+
 endif

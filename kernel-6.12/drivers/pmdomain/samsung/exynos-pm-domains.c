@@ -9,6 +9,7 @@
 // conjunction with runtime-pm. Support for both device-tree and non-device-tree
 // based power domain support is included.
 
+#include <linux/arm-smccc.h>
 #include <linux/io.h>
 #include <linux/err.h>
 #include <linux/platform_device.h>
@@ -31,17 +32,25 @@ struct exynos_pm_domain {
 	void __iomem *base;
 	struct generic_pm_domain pd;
 	u32 local_pwr_cfg;
+	u32 tzpc_addr;
 };
+
+#define EXYNOS_SMC_PREPARE_PD_ONOFF	0x82000410
 
 static int exynos_pd_power(struct generic_pm_domain *domain, bool power_on)
 {
 	struct exynos_pm_domain *pd;
+	struct arm_smccc_res res;
 	void __iomem *base;
 	u32 timeout, pwr;
 	char *op;
 
 	pd = container_of(domain, struct exynos_pm_domain, pd);
 	base = pd->base;
+
+	if (!power_on && pd->tzpc_addr)
+		arm_smccc_smc(EXYNOS_SMC_PREPARE_PD_ONOFF, 0, pd->tzpc_addr,
+			      0, 0, 0, 0, 0, &res);
 
 	pwr = power_on ? pd->local_pwr_cfg : 0;
 	writel_relaxed(pwr, base);
@@ -59,6 +68,10 @@ static int exynos_pd_power(struct generic_pm_domain *domain, bool power_on)
 		cpu_relax();
 		usleep_range(80, 100);
 	}
+
+	if (power_on && pd->tzpc_addr)
+		arm_smccc_smc(EXYNOS_SMC_PREPARE_PD_ONOFF, 1, pd->tzpc_addr,
+			      0, 0, 0, 0, 0, &res);
 
 	return 0;
 }
@@ -127,8 +140,15 @@ static int exynos_pd_probe(struct platform_device *pdev)
 	pd->pd.power_off = exynos_pd_power_off;
 	pd->pd.power_on = exynos_pd_power_on;
 	pd->local_pwr_cfg = pm_domain_cfg->local_pwr_cfg;
+	of_property_read_u32(np, "samsung,tzpc-addr", &pd->tzpc_addr);
 
 	on = readl_relaxed(pd->base + 0x4) & pd->local_pwr_cfg;
+
+	if (of_property_read_bool(np, "samsung,always-on")) {
+		pd->pd.flags |= GENPD_FLAG_ALWAYS_ON;
+		if (!on && !exynos_pd_power_on(&pd->pd))
+			on = pd->local_pwr_cfg;
+	}
 
 	pm_genpd_init(&pd->pd, NULL, !on);
 	ret = of_genpd_add_provider_simple(np, &pd->pd);
