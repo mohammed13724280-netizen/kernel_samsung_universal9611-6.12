@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+menu "ARM GPU Configuration"
+menuconfig MALI_DDK_VERSION
+	tristate "Mali support"
+	default y
+	help
+	  Enable this option to build support for the ARM Mali Bifrost GPU.
+
+	  To compile this driver as a module, choose M here:
+	  this will generate a single module, called mali_kbase.
+
+config MALI_BIFROST_R38P1
+	depends on MALI_DDK_VERSION
+	bool "Bifrost r38p1 driver"
+	default y
+
+if MALI_BIFROST_R38P1
+source "drivers/gpu/arm/bv_r38p1/Kconfig"
+endif
+
+endmenu

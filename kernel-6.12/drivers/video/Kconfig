@@ -27,6 +27,7 @@ config VIDEO
 	default n
 
 source "drivers/auxdisplay/Kconfig"
+source "drivers/gpu/arm/Kconfig"
 
 if HAS_IOMEM
 
