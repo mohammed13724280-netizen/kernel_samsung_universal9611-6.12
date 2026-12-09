@@ -102,3 +102,11 @@ config TESLA_FSD_COMMON_CLK
 	help
 	  Support for the clock controller present on the Tesla FSD SoC.
 	  Choose Y here only if you build for this SoC.
+
+config EXYNOS9610_G3D_CLK
+	tristate "Exynos 9610/9611 G3D PLL and voltage scaling"
+	depends on ARCH_EXYNOS || COMPILE_TEST
+	depends on EXYNOS_ACPM_PROTOCOL
+	help
+	  Clock and BUCK5 voltage scaling driver for the Exynos 9610/9611
+	  CMU_G3D PLL (PLL_1052X).
