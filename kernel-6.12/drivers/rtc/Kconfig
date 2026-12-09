@@ -743,6 +743,13 @@ config RTC_DRV_S5M
 	  This driver can also be built as a module. If so, the module
 	  will be called rtc-s5m.
 
+config RTC_DRV_S2MPU09
+	tristate "Samsung S2MPU09 PMIC RTC"
+	depends on EXYNOS_ACPM_PROTOCOL || COMPILE_TEST
+	help
+	  Say yes here to support the battery-backed RTC on the Samsung
+	  S2MPU09 PMIC accessed over Exynos ACPM.
+
 config RTC_DRV_SD2405AL
 	tristate "DFRobot SD2405AL"
 	select REGMAP_I2C
