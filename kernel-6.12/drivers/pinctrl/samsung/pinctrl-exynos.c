@@ -555,6 +555,25 @@ static const struct exynos_irq_chip exynos7_wkup_irq_chip __initconst = {
 	.set_eint_wakeup_mask = exynos_pinctrl_set_eint_wakeup_mask,
 };
 
+static const struct exynos_irq_chip exynos9610_wkup_irq_chip __initconst = {
+	.chip = {
+		.name = "exynos9610_wkup_irq_chip",
+		.irq_unmask = exynos_irq_unmask,
+		.irq_mask = exynos_irq_mask,
+		.irq_ack = exynos_irq_ack,
+		.irq_set_type = exynos_irq_set_type,
+		.irq_set_wake = exynos_wkup_irq_set_wake,
+		.irq_request_resources = exynos_irq_request_resources,
+		.irq_release_resources = exynos_irq_release_resources,
+	},
+	.eint_con = EXYNOS7_WKUP_ECON_OFFSET,
+	.eint_mask = EXYNOS7_WKUP_EMASK_OFFSET,
+	.eint_pend = EXYNOS7_WKUP_EPEND_OFFSET,
+	.eint_wake_mask_value = &eint_wake_mask_value,
+	.eint_wake_mask_reg = EXYNOS9610_EINT_WAKEUP_MASK,
+	.set_eint_wakeup_mask = exynos_pinctrl_set_eint_wakeup_mask,
+};
+
 static const struct exynos_irq_chip exynosautov920_wkup_irq_chip __initconst = {
 	.chip = {
 		.name = "exynosautov920_wkup_irq_chip",
@@ -581,6 +600,8 @@ static const struct of_device_id exynos_wkup_irq_ids[] = {
 			.data = &exynos7_wkup_irq_chip },
 	{ .compatible = "samsung,exynos850-wakeup-eint",
 			.data = &exynos7_wkup_irq_chip },
+	{ .compatible = "samsung,exynos9610-wakeup-eint",
+			.data = &exynos9610_wkup_irq_chip },
 	{ .compatible = "samsung,exynosautov9-wakeup-eint",
 			.data = &exynos7_wkup_irq_chip },
 	{ .compatible = "samsung,exynosautov920-wakeup-eint",
@@ -803,7 +824,12 @@ void gs101_pinctrl_suspend(struct samsung_pin_bank *bank)
 	struct exynos_eint_gpio_save *save = bank->soc_priv;
 	const void __iomem *regs = bank->eint_base;
 
+	if (!regs || !bank->irq_chip)
+		return;
+
 	if (bank->eint_type == EINT_TYPE_GPIO) {
+		if (!save)
+			return;
 		save->eint_con = readl(regs + EXYNOS_GPIO_ECON_OFFSET
 				       + bank->eint_offset);
 
@@ -860,7 +886,12 @@ void gs101_pinctrl_resume(struct samsung_pin_bank *bank)
 	void __iomem *eint_fltcfg0 = regs + EXYNOS_GPIO_EFLTCON_OFFSET
 		     + bank->eint_fltcon_offset;
 
+	if (!regs || !bank->irq_chip)
+		return;
+
 	if (bank->eint_type == EINT_TYPE_GPIO) {
+		if (!save)
+			return;
 		pr_debug("%s:     con %#010x => %#010x\n", bank->name,
 			 readl(regs + EXYNOS_GPIO_ECON_OFFSET
 			       + bank->eint_offset), save->eint_con);
