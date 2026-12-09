@@ -24,6 +24,7 @@
 #include <linux/slab.h>
 #include <linux/of.h>
 #include <linux/uaccess.h>
+#include <linux/delay.h>
 #include <linux/io.h>
 
 #include <asm/irq.h>
@@ -48,6 +49,7 @@ struct s3c_rtc {
 
 struct s3c_rtc_data {
 	bool needs_src_clk;
+	bool keep_clk_enabled;
 
 	void (*irq_handler) (struct s3c_rtc *info, int mask);
 	void (*enable) (struct s3c_rtc *info);
@@ -57,6 +59,9 @@ struct s3c_rtc_data {
 static int s3c_rtc_enable_clk(struct s3c_rtc *info)
 {
 	int ret;
+
+	if (info->data->keep_clk_enabled)
+		return 0;
 
 	ret = clk_enable(info->rtc_clk);
 	if (ret)
@@ -74,6 +79,9 @@ static int s3c_rtc_enable_clk(struct s3c_rtc *info)
 
 static void s3c_rtc_disable_clk(struct s3c_rtc *info)
 {
+	if (info->data->keep_clk_enabled)
+		return;
+
 	if (info->data->needs_src_clk)
 		clk_disable(info->rtc_src_clk);
 	clk_disable(info->rtc_clk);
@@ -398,7 +406,7 @@ static void s3c_rtc_remove(struct platform_device *pdev)
 static int s3c_rtc_probe(struct platform_device *pdev)
 {
 	struct s3c_rtc *info = NULL;
-	int ret;
+	int ret, retry;
 
 	info = devm_kzalloc(&pdev->dev, sizeof(*info), GFP_KERNEL);
 	if (!info)
@@ -452,6 +460,31 @@ static int s3c_rtc_probe(struct platform_device *pdev)
 	/* check to see if everything is setup correctly */
 	if (info->data->enable)
 		info->data->enable(info);
+
+	for (retry = 0; retry < 150; retry++) {
+		struct rtc_time tm;
+
+		if (!s3c_rtc_read_time(info, &tm)) {
+			tm.tm_year += 100;
+			tm.tm_mon -= 1;
+			if (!rtc_valid_tm(&tm))
+				break;
+		}
+		msleep(20);
+	}
+
+	if (retry == 150) {
+		struct rtc_time tm = {
+			.tm_year = 100,
+			.tm_mon = 0,
+			.tm_mday = 1,
+		};
+
+		s3c_rtc_settime(&pdev->dev, &tm);
+		dev_info(&pdev->dev, "RTC uninitialized, set to 2000-01-01\n");
+	} else if (retry) {
+		dev_info(&pdev->dev, "RTC settled after %d ms\n", retry * 20);
+	}
 
 	dev_dbg(&pdev->dev, "s3c2410_rtc: RTCCON=%02x\n",
 		readw(info->base + S3C2410_RTCCON));
@@ -574,6 +607,13 @@ static struct s3c_rtc_data const s3c6410_rtc_data = {
 	.disable		= s3c6410_rtc_disable,
 };
 
+static const struct s3c_rtc_data exynos9610_rtc_data = {
+	.keep_clk_enabled	= true,
+	.irq_handler		= s3c6410_rtc_irq,
+	.enable			= s3c24xx_rtc_enable,
+	.disable		= s3c6410_rtc_disable,
+};
+
 static const __maybe_unused struct of_device_id s3c_rtc_dt_match[] = {
 	{
 		.compatible = "samsung,s3c2410-rtc",
@@ -590,6 +630,9 @@ static const __maybe_unused struct of_device_id s3c_rtc_dt_match[] = {
 	}, {
 		.compatible = "samsung,exynos3250-rtc",
 		.data = &s3c6410_rtc_data,
+	}, {
+		.compatible = "samsung,exynos9610-rtc",
+		.data = &exynos9610_rtc_data,
 	},
 	{ /* sentinel */ },
 };
