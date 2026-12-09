@@ -210,6 +210,8 @@ struct ufs_phy_time_cfg {
 	u32 rx_stall_cnt;
 };
 
+#include <soc/samsung/exynos_pm_qos.h>
+
 struct exynos_ufs {
 	struct ufs_hba *hba;
 	struct phy *phy;
@@ -231,6 +233,7 @@ struct exynos_ufs {
 	struct ufs_phy_time_cfg t_cfg;
 	ktime_t entry_hibern8_t;
 	const struct exynos_ufs_drv_data *drv_data;
+	struct exynos_pm_qos_request pm_qos_int;
 	struct regmap *sysreg;
 	u32 iocc_offset;
 	u32 iocc_mask;
@@ -245,6 +248,9 @@ struct exynos_ufs {
 #define EXYNOS_UFS_OPT_SKIP_CONFIG_PHY_ATTR	BIT(5)
 #define EXYNOS_UFS_OPT_UFSPR_SECURE		BIT(6)
 #define EXYNOS_UFS_OPT_TIMER_TICK_SELECT	BIT(7)
+#define EXYNOS_UFS_OPT_PHY_BEFORE_DME		BIT(8)
+#define EXYNOS_UFS_OPT_SKIP_SMU_CONFIG	BIT(9)
+#define EXYNOS_UFS_OPT_VENDOR_CAL	BIT(10)
 };
 
 #define for_each_ufs_rx_lane(ufs, i) \

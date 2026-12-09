@@ -55,6 +55,15 @@ static inline void ufs_hwmon_remove(struct ufs_hba *hba) {}
 static inline void ufs_hwmon_notify_event(struct ufs_hba *hba, u8 ee_mask) {}
 #endif
 
+#ifdef CONFIG_SCSI_UFS_RPMB
+void ufs_rpmb_register(struct ufs_hba *hba, struct scsi_device *sdev_rpmb);
+void ufs_rpmb_unregister(struct ufs_hba *hba);
+#else
+static inline void ufs_rpmb_register(struct ufs_hba *hba,
+				     struct scsi_device *sdev_rpmb) {}
+static inline void ufs_rpmb_unregister(struct ufs_hba *hba) {}
+#endif
+
 int ufshcd_query_descriptor_retry(struct ufs_hba *hba,
 				  enum query_opcode opcode,
 				  enum desc_idn idn, u8 index,

@@ -1131,6 +1131,7 @@ struct ufs_hba {
 	atomic_t scsi_block_reqs_cnt;
 
 	struct device		bsg_dev;
+	struct rpmb_dev		*rpmb_dev;
 	struct request_queue	*bsg_queue;
 	struct delayed_work rpm_dev_flush_recheck_work;
 

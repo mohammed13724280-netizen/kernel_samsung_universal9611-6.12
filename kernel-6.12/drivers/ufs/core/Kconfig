@@ -42,6 +42,14 @@ config SCSI_UFS_FAULT_INJECTION
 	  Enable fault injection support in the UFS driver. This makes it easier
 	  to test the UFS error handler and abort handler.
 
+config SCSI_UFS_RPMB
+	bool "UFS RPMB through the RPMB subsystem"
+	depends on RPMB = y || (RPMB = m && SCSI_UFSHCD = m)
+	help
+	  Register the UFS RPMB well-known LU with the in-kernel RPMB
+	  subsystem (rpmb-core), so in-kernel secure-world drivers can route
+	  authenticated RPMB frames to it with rpmb_route_frames().
+
 config SCSI_UFS_HWMON
 	bool "UFS Temperature Notification"
 	depends on SCSI_UFSHCD=HWMON || HWMON=y
