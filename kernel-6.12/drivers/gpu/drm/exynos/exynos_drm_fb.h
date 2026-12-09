@@ -10,7 +10,23 @@
 #ifndef _EXYNOS_DRM_FB_H_
 #define _EXYNOS_DRM_FB_H_
 
+#include <drm/drm_fourcc.h>
+#include <drm/drm_framebuffer.h>
 #include "exynos_drm_gem.h"
+
+#ifndef DRM_FORMAT_MOD_SAMSUNG_COLORMAP
+#define DRM_FORMAT_MOD_SAMSUNG_COLORMAP	fourcc_mod_code(SAMSUNG, 4)
+#endif
+
+struct exynos_drm_fb {
+	struct drm_framebuffer base;
+	u32 colormap;
+};
+
+static inline struct exynos_drm_fb *to_exynos_fb(struct drm_framebuffer *fb)
+{
+	return container_of(fb, struct exynos_drm_fb, base);
+}
 
 struct drm_framebuffer *
 exynos_drm_framebuffer_init(struct drm_device *dev,

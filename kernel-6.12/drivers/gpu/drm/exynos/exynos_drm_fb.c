@@ -60,13 +60,15 @@ exynos_drm_framebuffer_init(struct drm_device *dev,
 			    struct exynos_drm_gem **exynos_gem,
 			    int count)
 {
+	struct exynos_drm_fb *exynos_fb;
 	struct drm_framebuffer *fb;
 	int i;
 	int ret;
 
-	fb = kzalloc(sizeof(*fb), GFP_KERNEL);
-	if (!fb)
+	exynos_fb = kzalloc(sizeof(*exynos_fb), GFP_KERNEL);
+	if (!exynos_fb)
 		return ERR_PTR(-ENOMEM);
+	fb = &exynos_fb->base;
 
 	for (i = 0; i < count; i++) {
 		ret = check_fb_gem_memory_type(dev, exynos_gem[i]);
@@ -99,8 +101,26 @@ exynos_user_fb_create(struct drm_device *dev, struct drm_file *file_priv,
 	const struct drm_format_info *info = drm_get_format_info(dev, mode_cmd);
 	struct exynos_drm_gem *exynos_gem[MAX_FB_BUFFER];
 	struct drm_framebuffer *fb;
-	int i;
+	int i = 0;
 	int ret;
+
+	if (mode_cmd->modifier[0] == DRM_FORMAT_MOD_SAMSUNG_COLORMAP) {
+		struct exynos_drm_fb *exynos_fb;
+
+		exynos_fb = kzalloc(sizeof(*exynos_fb), GFP_KERNEL);
+		if (!exynos_fb)
+			return ERR_PTR(-ENOMEM);
+
+		exynos_fb->colormap = mode_cmd->handles[0];
+		fb = &exynos_fb->base;
+		drm_helper_mode_fill_fb_struct(dev, fb, mode_cmd);
+		ret = drm_framebuffer_init(dev, fb, &exynos_drm_fb_funcs);
+		if (ret < 0) {
+			kfree(exynos_fb);
+			return ERR_PTR(ret);
+		}
+		return fb;
+	}
 
 	for (i = 0; i < info->num_planes; i++) {
 		unsigned int height = (i == 0) ? mode_cmd->height :
@@ -150,8 +170,33 @@ dma_addr_t exynos_drm_fb_dma_addr(struct drm_framebuffer *fb, int index)
 	return exynos_gem->dma_addr + fb->offsets[index];
 }
 
+static void exynos_drm_atomic_commit_tail(struct drm_atomic_state *old_state)
+{
+	struct drm_device *dev = old_state->dev;
+	struct drm_crtc *crtc;
+	struct drm_crtc_state *new_crtc_state;
+	int i;
+
+	drm_atomic_helper_commit_modeset_disables(dev, old_state);
+	drm_atomic_helper_commit_modeset_enables(dev, old_state);
+	drm_atomic_helper_commit_planes(dev, old_state,
+					DRM_PLANE_COMMIT_ACTIVE_ONLY);
+	drm_atomic_helper_commit_hw_done(old_state);
+	drm_atomic_helper_wait_for_vblanks(dev, old_state);
+
+	for_each_new_crtc_in_state(old_state, crtc, new_crtc_state, i) {
+		struct exynos_drm_crtc *exynos_crtc = to_exynos_crtc(crtc);
+
+		if (new_crtc_state->active &&
+		    exynos_crtc->ops->wait_for_flip_done)
+			exynos_crtc->ops->wait_for_flip_done(exynos_crtc);
+	}
+
+	drm_atomic_helper_cleanup_planes(dev, old_state);
+}
+
 static struct drm_mode_config_helper_funcs exynos_drm_mode_config_helpers = {
-	.atomic_commit_tail = drm_atomic_helper_commit_tail_rpm,
+	.atomic_commit_tail = exynos_drm_atomic_commit_tail,
 };
 
 static const struct drm_mode_config_funcs exynos_drm_mode_config_funcs = {

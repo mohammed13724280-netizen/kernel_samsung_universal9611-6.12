@@ -35,6 +35,11 @@ config DRM_EXYNOS7_DECON
 	help
 	  Choose this option if you want to use Exynos DECON for DRM.
 
+config DRM_EXYNOS9610_DECON
+	bool "DECON on Exynos9610"
+	help
+	  Choose this option if you want to use Exynos9610/9611 DECON for DRM.
+
 config DRM_EXYNOS_MIXER
 	bool "Mixer"
 	help
@@ -64,6 +69,14 @@ config DRM_EXYNOS_DSI
 	default n
 	help
 	  This enables support for Exynos MIPI-DSI device.
+
+config DRM_EXYNOS9610_DSIM
+	bool "MIPI-DSIM on Exynos9610"
+	depends on DRM_EXYNOS9610_DECON
+	select DRM_MIPI_DSI
+	select DRM_PANEL
+	help
+	  This enables support for Exynos9610/9611 MIPI-DSIM display host.
 
 config DRM_EXYNOS_DP
 	bool "Exynos specific extensions for Analogix DP driver"

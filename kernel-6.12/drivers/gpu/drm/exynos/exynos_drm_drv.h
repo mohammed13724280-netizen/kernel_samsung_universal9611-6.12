@@ -96,6 +96,7 @@ struct exynos_drm_plane {
 #define EXYNOS_DRM_PLANE_CAP_TILE	(1 << 3)
 #define EXYNOS_DRM_PLANE_CAP_PIX_BLEND	(1 << 4)
 #define EXYNOS_DRM_PLANE_CAP_WIN_BLEND	(1 << 5)
+#define EXYNOS_DRM_PLANE_CAP_AFBC	(1 << 6)
 
 /*
  * Exynos DRM plane configuration structure.
@@ -112,6 +113,7 @@ struct exynos_drm_plane_config {
 	enum drm_plane_type type;
 	const uint32_t *pixel_formats;
 	unsigned int num_pixel_formats;
+	const uint64_t *modifiers;
 	unsigned int capabilities;
 };
 
@@ -150,6 +152,7 @@ struct exynos_drm_crtc_ops {
 	void (*disable_plane)(struct exynos_drm_crtc *crtc,
 			      struct exynos_drm_plane *plane);
 	void (*atomic_flush)(struct exynos_drm_crtc *crtc);
+	void (*wait_for_flip_done)(struct exynos_drm_crtc *crtc);
 	void (*te_handler)(struct exynos_drm_crtc *crtc);
 };
 
@@ -257,8 +260,10 @@ static inline int exynos_drm_check_fimc_device(struct device *dev)
 extern struct platform_driver fimd_driver;
 extern struct platform_driver exynos5433_decon_driver;
 extern struct platform_driver decon_driver;
+extern struct platform_driver exynos9610_decon_driver;
 extern struct platform_driver dp_driver;
 extern struct platform_driver dsi_driver;
+extern struct platform_driver exynos9610_dsim_driver;
 extern struct platform_driver mixer_driver;
 extern struct platform_driver hdmi_driver;
 extern struct platform_driver vidi_driver;

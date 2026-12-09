@@ -8,6 +8,7 @@
 #include <drm/drm_atomic_helper.h>
 #include <drm/drm_blend.h>
 #include <drm/drm_framebuffer.h>
+#include <drm/drm_gem_atomic_helper.h>
 #include <drm/exynos_drm.h>
 
 #include "exynos_drm_crtc.h"
@@ -105,8 +106,10 @@ static void exynos_plane_mode_set(struct exynos_drm_plane_state *exynos_state)
 	/* set drm framebuffer data. */
 	exynos_state->src.x = src_x;
 	exynos_state->src.y = src_y;
-	exynos_state->src.w = (actual_w * exynos_state->h_ratio) >> 16;
-	exynos_state->src.h = (actual_h * exynos_state->v_ratio) >> 16;
+	exynos_state->src.w = (actual_w == crtc_w && state->crtc_x >= 0) ?
+		src_w : (actual_w * exynos_state->h_ratio) >> 16;
+	exynos_state->src.h = (actual_h == crtc_h && state->crtc_y >= 0) ?
+		src_h : (actual_h * exynos_state->v_ratio) >> 16;
 
 	/* set plane range to be displayed. */
 	exynos_state->crtc.x = crtc_x;
@@ -186,9 +189,13 @@ exynos_drm_plane_check_format(const struct exynos_drm_plane_config *config,
 		break;
 
 	case DRM_FORMAT_MOD_LINEAR:
+	case DRM_FORMAT_MOD_SAMSUNG_COLORMAP:
 		break;
 
 	default:
+		if ((config->capabilities & EXYNOS_DRM_PLANE_CAP_AFBC) &&
+		    (fb->modifier >> 56) == DRM_FORMAT_MOD_VENDOR_ARM)
+			break;
 		DRM_DEV_ERROR(dev->dev, "unsupported pixel format modifier");
 		return -ENOTSUPP;
 	}
@@ -202,6 +209,9 @@ exynos_drm_plane_check_size(const struct exynos_drm_plane_config *config,
 {
 	struct drm_crtc *crtc = state->base.crtc;
 	bool width_ok = false, height_ok = false;
+
+	if (state->base.fb->modifier == DRM_FORMAT_MOD_SAMSUNG_COLORMAP)
+		return 0;
 
 	if (config->capabilities & EXYNOS_DRM_PLANE_CAP_SCALE)
 		return 0;
@@ -280,7 +290,18 @@ static void exynos_plane_atomic_disable(struct drm_plane *plane,
 		exynos_crtc->ops->disable_plane(exynos_crtc, exynos_plane);
 }
 
+static int exynos_plane_prepare_fb(struct drm_plane *plane,
+				   struct drm_plane_state *new_state)
+{
+	if (new_state->fb &&
+	    new_state->fb->modifier == DRM_FORMAT_MOD_SAMSUNG_COLORMAP)
+		return 0;
+
+	return drm_gem_plane_helper_prepare_fb(plane, new_state);
+}
+
 static const struct drm_plane_helper_funcs plane_helper_funcs = {
+	.prepare_fb = exynos_plane_prepare_fb,
 	.atomic_check = exynos_plane_atomic_check,
 	.atomic_update = exynos_plane_atomic_update,
 	.atomic_disable = exynos_plane_atomic_disable,
@@ -310,7 +331,7 @@ int exynos_plane_init(struct drm_device *dev,
 				       &exynos_plane_funcs,
 				       config->pixel_formats,
 				       config->num_pixel_formats,
-				       NULL, config->type, NULL);
+				       config->modifiers, config->type, NULL);
 	if (err) {
 		DRM_DEV_ERROR(dev->dev, "failed to initialize plane\n");
 		return err;

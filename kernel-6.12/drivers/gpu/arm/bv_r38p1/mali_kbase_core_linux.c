@@ -443,30 +443,44 @@ int assign_irqs(struct kbase_device *kbdev)
 	for (i = 0; i < 3; i++) {
 		struct resource *irq_res;
 		int irqtag;
+		int irq;
+		const char *irq_name = NULL;
 
 		irq_res = platform_get_resource(pdev, IORESOURCE_IRQ, i);
-		if (!irq_res) {
-			dev_err(kbdev->dev, "No IRQ resource at index %d\n", i);
-			return -ENOENT;
+		if (irq_res) {
+			irq = irq_res->start;
+			irq_name = irq_res->name;
+			kbdev->irqs[i].flags = irq_res->flags & IRQF_TRIGGER_MASK;
+		} else {
+			irq = platform_get_irq(pdev, i);
+			if (irq < 0) {
+				dev_err(kbdev->dev, "No IRQ resource at index %d\n", i);
+				return irq;
+			}
+			of_property_read_string_index(kbdev->dev->of_node,
+						      "interrupt-names", i,
+						      &irq_name);
 		}
 
 #if IS_ENABLED(CONFIG_OF)
-		if (!strncasecmp(irq_res->name, "JOB", 4)) {
+		if (irq_name && !strncasecmp(irq_name, "JOB", 4)) {
 			irqtag = JOB_IRQ_TAG;
-		} else if (!strncasecmp(irq_res->name, "MMU", 4)) {
+		} else if (irq_name && !strncasecmp(irq_name, "MMU", 4)) {
 			irqtag = MMU_IRQ_TAG;
-		} else if (!strncasecmp(irq_res->name, "GPU", 4)) {
+		} else if (irq_name && !strncasecmp(irq_name, "GPU", 4)) {
 			irqtag = GPU_IRQ_TAG;
 		} else {
 			dev_err(&pdev->dev, "Invalid irq res name: '%s'\n",
-				irq_res->name);
+				irq_name ? irq_name : "(null)");
 			return -EINVAL;
 		}
 #else
 		irqtag = i;
 #endif /* CONFIG_OF */
-		kbdev->irqs[irqtag].irq = irq_res->start;
-		kbdev->irqs[irqtag].flags = irq_res->flags & IRQF_TRIGGER_MASK;
+		kbdev->irqs[irqtag].irq = irq;
+		kbdev->irqs[irqtag].flags = irq_res ?
+			(irq_res->flags & IRQF_TRIGGER_MASK) :
+			irq_get_trigger_type(irq);
 	}
 
 	return 0;
