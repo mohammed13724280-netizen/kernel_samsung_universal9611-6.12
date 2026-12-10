@@ -152,4 +152,14 @@ config ARM_SUN8I_A33_MBUS_DEVFREQ
 
 source "drivers/devfreq/event/Kconfig"
 
+config ARM_EXYNOS9610_DEVFREQ
+	bool "Exynos 9610/9611 ACPM MIF/INT/BUS DEVFREQ Driver"
+	depends on ARCH_EXYNOS && ARM_EXYNOS_ACPM_DVFS
+	select EXYNOS_PM_QOS
+	select DEVFREQ_GOV_USERSPACE
+	select PM_OPP
+	help
+	  Adds ACPM-backed devfreq devices for Exynos 9610/9611 MIF, INT,
+	  DISP, INTCAM, CAM, and AUD domains with Exynos PM QoS integration.
+
 endif # PM_DEVFREQ
