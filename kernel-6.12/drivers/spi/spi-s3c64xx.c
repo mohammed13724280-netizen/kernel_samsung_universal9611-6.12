@@ -222,6 +222,7 @@ struct s3c64xx_spi_driver_data {
 	unsigned int			fifo_depth;
 	u32				rx_fifomask;
 	u32				tx_fifomask;
+	bool				secure_mode;
 };
 
 static void s3c64xx_flush_fifo(struct s3c64xx_spi_driver_data *sdd)
@@ -1121,6 +1122,9 @@ static void s3c64xx_spi_hwinit(struct s3c64xx_spi_driver_data *sdd)
 	void __iomem *regs = sdd->regs;
 	unsigned int val;
 
+	if (sdd->secure_mode)
+		return;
+
 	sdd->cur_speed = 0;
 
 	if (sci->no_cs)
@@ -1272,6 +1276,8 @@ static int s3c64xx_spi_probe(struct platform_device *pdev)
 				     "Unable to allocate SPI Host\n");
 
 	platform_set_drvdata(pdev, host);
+	sdd = spi_controller_get_devdata(host);
+	sdd->secure_mode = of_property_read_bool(pdev->dev.of_node, "samsung,secure-mode");
 
 	sdd = spi_controller_get_devdata(host);
 	sdd->port_conf = s3c64xx_spi_get_port_config(pdev);
@@ -1367,9 +1373,10 @@ static int s3c64xx_spi_probe(struct platform_device *pdev)
 		goto err_pm_put;
 	}
 
-	writel(S3C64XX_SPI_INT_RX_OVERRUN_EN | S3C64XX_SPI_INT_RX_UNDERRUN_EN |
-	       S3C64XX_SPI_INT_TX_OVERRUN_EN | S3C64XX_SPI_INT_TX_UNDERRUN_EN,
-	       sdd->regs + S3C64XX_SPI_INT_EN);
+	if (!sdd->secure_mode)
+		writel(S3C64XX_SPI_INT_RX_OVERRUN_EN | S3C64XX_SPI_INT_RX_UNDERRUN_EN |
+		       S3C64XX_SPI_INT_TX_OVERRUN_EN | S3C64XX_SPI_INT_TX_UNDERRUN_EN,
+		       sdd->regs + S3C64XX_SPI_INT_EN);
 
 	ret = devm_spi_register_controller(&pdev->dev, host);
 	if (ret != 0) {
@@ -1402,7 +1409,8 @@ static void s3c64xx_spi_remove(struct platform_device *pdev)
 
 	pm_runtime_get_sync(&pdev->dev);
 
-	writel(0, sdd->regs + S3C64XX_SPI_INT_EN);
+	if (!sdd->secure_mode)
+		writel(0, sdd->regs + S3C64XX_SPI_INT_EN);
 
 	if (!is_polling(sdd)) {
 		dma_release_channel(sdd->rx_dma.ch);
@@ -1487,9 +1495,10 @@ static int s3c64xx_spi_runtime_resume(struct device *dev)
 
 	s3c64xx_spi_hwinit(sdd);
 
-	writel(S3C64XX_SPI_INT_RX_OVERRUN_EN | S3C64XX_SPI_INT_RX_UNDERRUN_EN |
-	       S3C64XX_SPI_INT_TX_OVERRUN_EN | S3C64XX_SPI_INT_TX_UNDERRUN_EN,
-	       sdd->regs + S3C64XX_SPI_INT_EN);
+	if (!sdd->secure_mode)
+		writel(S3C64XX_SPI_INT_RX_OVERRUN_EN | S3C64XX_SPI_INT_RX_UNDERRUN_EN |
+		       S3C64XX_SPI_INT_TX_OVERRUN_EN | S3C64XX_SPI_INT_TX_UNDERRUN_EN,
+		       sdd->regs + S3C64XX_SPI_INT_EN);
 
 	return 0;
 
