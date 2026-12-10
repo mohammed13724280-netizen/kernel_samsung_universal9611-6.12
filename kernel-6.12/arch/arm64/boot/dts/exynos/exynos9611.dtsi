@@ -1330,6 +1330,14 @@
 		mcu,irq_affinity_mask = <3>;
 	};
 
+	mailbox_gnss: mcu_ipc@11a00000 {
+		compatible = "samsung,exynos-shd-ipc-mailbox";
+		reg = <0x0 0x11a00000 0x180>;
+		mcu,name = "mcu_ipc_gnss";
+		mcu,id = <1>;
+		interrupts = <GIC_SPI 43 IRQ_TYPE_LEVEL_HIGH>;
+	};
+
 	dwmmc_2: mmc@13550000 {
 		compatible = "samsung,exynos7-dw-mshc-smu";
 		reg = <0x0 0x13550000 0x2000>;

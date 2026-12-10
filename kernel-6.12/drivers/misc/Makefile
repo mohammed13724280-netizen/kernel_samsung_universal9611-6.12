@@ -76,5 +76,6 @@ obj-$(CONFIG_TZDEV)		+= tzdev/
 obj-$(CONFIG_SCSC_CORE)		+= samsung/
 obj-$(CONFIG_MCU_IPC)		+= mcu_ipc/
 obj-$(CONFIG_SEC_SIPC_MODEM_IF)	+= modem_v1/
+obj-$(CONFIG_GNSS_SHMEM_IF)	+= gnss_if/
 obj-$(CONFIG_UID_SYS_STATS)	+= uid_sys_stats.o
 obj-$(CONFIG_PKVM_SMC_FILTER)  += pkvm-smc/
