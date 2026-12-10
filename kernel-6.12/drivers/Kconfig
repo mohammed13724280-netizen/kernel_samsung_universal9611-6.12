@@ -249,4 +249,6 @@ source "drivers/bts/Kconfig"
 
 source "drivers/fingerprint/Kconfig"
 
+source "drivers/vibrator/Kconfig"
+
 endmenu

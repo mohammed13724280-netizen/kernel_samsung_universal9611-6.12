@@ -199,3 +199,4 @@ obj-$(CONFIG_S390)		+= s390/
 obj-$(CONFIG_UH)		+= uh/
 obj-$(CONFIG_EXYNOS_BTS)	+= bts/
 obj-$(CONFIG_SENSORS_FINGERPRINT) += fingerprint/
+obj-$(CONFIG_SEC_VIBRATOR)	+= vibrator/

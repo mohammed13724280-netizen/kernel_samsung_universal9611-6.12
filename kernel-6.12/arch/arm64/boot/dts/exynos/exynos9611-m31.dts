@@ -486,6 +486,15 @@
 		voltage-max-design-microvolt = <4400000>;
 		voltage-min-design-microvolt = <3400000>;
 	};
+
+	dc_vibrator {
+		compatible = "samsung,dc_vibrator";
+		status = "okay";
+		pinctrl-names = "default";
+		pinctrl-0 = <&motor_en>;
+		dc_vib,gpio_en = <&gpa2 1 0>;
+		dc_vib,motor_type = "COINDC";
+	};
 };
 
 &pinctrl_alive {
@@ -536,6 +545,14 @@
 		samsung,pin-function = <0>;
 		samsung,pin-pud = <1>;
 		samsung,pin-drv = <3>;
+	};
+
+	motor_en: motor-en {
+		samsung,pins = "gpa2-1";
+		samsung,pin-function = <1>;
+		samsung,pin-val = <0>;
+		samsung,pin-pud = <0>;
+		samsung,pin-con-pdn = <3>;
 	};
 };
 
