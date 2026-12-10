@@ -775,3 +775,20 @@
 		};
 	};
 };
+
+&dwmmc_2 {
+	status = "okay";
+	bus-width = <4>;
+	cap-sd-highspeed;
+	sd-uhs-sdr50;
+	sd-uhs-sdr104;
+	disable-wp;
+	cd-gpios = <&gpa2 4 GPIO_ACTIVE_LOW>;
+	vmmc-supply = <&vmmc_reg>;
+	vqmmc-supply = <&vqmmc_reg>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&sd2_clk &sd2_cmd &sd2_bus1 &sd2_bus4 &dwmmc2_cd_ext_irq>;
+	samsung,dw-mshc-ciu-div = <3>;
+	samsung,dw-mshc-sdr-timing = <3 0>;
+	samsung,dw-mshc-ddr-timing = <3 0>;
+};

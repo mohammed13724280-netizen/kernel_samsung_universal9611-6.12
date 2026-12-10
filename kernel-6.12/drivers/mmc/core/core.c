@@ -2217,8 +2217,8 @@ void mmc_rescan(struct work_struct *work)
 	if (host->rescan_disable)
 		return;
 
-	/* check if hw interrupt is triggered */
-	if (!host->trigger_card_event && !host->card) {
+	if (!host->trigger_card_event && !host->card &&
+	    (!host->ops->get_cd || host->ops->get_cd(host) <= 0)) {
 		pr_err("%s: no detect irq, skipping mmc_rescan\n", mmc_hostname(host));
 		return;
 	}
