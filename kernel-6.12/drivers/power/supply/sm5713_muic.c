@@ -2,6 +2,7 @@
 
 #include <linux/bitops.h>
 #include <linux/debugfs.h>
+#include <linux/delay.h>
 #include <linux/i2c.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
@@ -11,11 +12,27 @@
 #include <linux/workqueue.h>
 
 #define SM5713_MUIC_DEVICEID		0x00
+#define SM5713_MUIC_INT2		0x02
+#define SM5713_MUIC_INTMASK2		0x04
 #define SM5713_MUIC_CNTL		0x05
+#define SM5713_MUIC_MANUAL_SW		0x06
 #define SM5713_MUIC_DEVICETYPE1		0x07
 #define SM5713_MUIC_DEVICETYPE2		0x08
-#define SM5713_MUIC_MANUAL_SW		0x06
+#define SM5713_MUIC_AFCCNTL		0x09
+#define SM5713_MUIC_AFCTXD		0x0a
+#define SM5713_MUIC_VBUS_VOLTAGE1	0x0c
+#define SM5713_MUIC_VBUS_VOLTAGE2	0x0d
+#define SM5713_MUIC_AFC_CNTL2		0x31
 #define SM5713_MUIC_ADC			0x51
+
+#define SM5713_MUIC_INT2_AFC_TA_ATTACHED	BIT(0)
+#define SM5713_MUIC_INT2_AFC_ACCEPTED		BIT(1)
+#define SM5713_MUIC_INT2_AFC_ERROR		BIT(5)
+#define SM5713_MUIC_AFCCTRL_ENAFC		BIT(0)
+#define SM5713_MUIC_AFCCTRL_DP_RESET		BIT(1)
+#define SM5713_MUIC_AFCCTRL_DIS_AFC		BIT(5)
+#define SM5713_MUIC_AFCCTRL_QC20_9V		BIT(6)
+#define SM5713_MUIC_HV_9V			0x46
 
 #define SM5713_MUIC_DT1_SDP		BIT(1)
 #define SM5713_MUIC_DT1_DCP		BIT(2)
@@ -37,11 +54,14 @@ struct sm5713_muic {
 	struct power_supply *psy;
 	struct mutex lock;
 	struct delayed_work work;
+	struct delayed_work afc_work;
 	struct typec_port *typec_port;
 	struct typec_partner *typec_partner;
 	bool suspended;
 	bool online;
 	bool otg;
+	bool hv_9v;
+	bool afc_tried;
 	int usb_type;
 	u32 devtype1;
 	u32 devtype2;
@@ -63,6 +83,81 @@ static int sm5713_muic_decode(u32 dt1)
 	return POWER_SUPPLY_USB_TYPE_UNKNOWN;
 }
 
+static void sm5713_muic_afc_work(struct work_struct *work)
+{
+	struct sm5713_muic *muic =
+		container_of(to_delayed_work(work), struct sm5713_muic, afc_work);
+	u32 dt1 = 0, intmask2 = 0, irqafc = 0;
+	bool dpreset = false;
+	bool ok = false;
+	int retry;
+
+	mutex_lock(&muic->lock);
+	if (muic->suspended || regmap_read(muic->regmap, SM5713_MUIC_DEVICETYPE1, &dt1))
+		goto out;
+
+	if (dt1 & SM5713_MUIC_DT1_QC20) {
+		regmap_update_bits(muic->regmap, SM5713_MUIC_AFCCNTL,
+				   GENMASK(7, 6) | SM5713_MUIC_AFCCTRL_DIS_AFC,
+				   SM5713_MUIC_AFCCTRL_QC20_9V);
+		ok = true;
+		dev_info(muic->dev, "QC2.0 9V enabled\n");
+	} else if (dt1 & (SM5713_MUIC_DT1_AFC | SM5713_MUIC_DT1_DCP)) {
+		u32 afccntl = 0, afccntl2 = 0;
+
+		regmap_update_bits(muic->regmap, SM5713_MUIC_AFC_CNTL2,
+				   BIT(7), BIT(7));
+		regmap_update_bits(muic->regmap, SM5713_MUIC_AFCCNTL,
+				   SM5713_MUIC_AFCCTRL_DIS_AFC, 0);
+		regmap_read(muic->regmap, SM5713_MUIC_AFCCNTL, &afccntl);
+		regmap_read(muic->regmap, SM5713_MUIC_AFC_CNTL2, &afccntl2);
+
+		regmap_write(muic->regmap, SM5713_MUIC_AFCTXD, SM5713_MUIC_HV_9V);
+		regmap_read(muic->regmap, SM5713_MUIC_INTMASK2, &intmask2);
+		regmap_write(muic->regmap, SM5713_MUIC_INTMASK2, intmask2 | 0x3f);
+		regmap_update_bits(muic->regmap, SM5713_MUIC_AFCCNTL,
+				   SM5713_MUIC_AFCCTRL_ENAFC,
+				   SM5713_MUIC_AFCCTRL_ENAFC);
+
+		for (retry = 0; retry < 20; retry++) {
+			msleep(50);
+			if (regmap_read(muic->regmap, SM5713_MUIC_INT2, &irqafc))
+				break;
+			if (irqafc & SM5713_MUIC_INT2_AFC_ACCEPTED) {
+				ok = true;
+				break;
+			}
+			if ((irqafc & SM5713_MUIC_INT2_AFC_TA_ATTACHED) && dpreset) {
+				ok = true;
+				break;
+			}
+			if (irqafc & SM5713_MUIC_INT2_AFC_ERROR) {
+				regmap_update_bits(muic->regmap, SM5713_MUIC_AFCCNTL,
+						   SM5713_MUIC_AFCCTRL_ENAFC, 0);
+				regmap_update_bits(muic->regmap, SM5713_MUIC_AFCCNTL,
+						   SM5713_MUIC_AFCCTRL_DP_RESET,
+						   SM5713_MUIC_AFCCTRL_DP_RESET);
+				dpreset = true;
+			}
+		}
+
+		regmap_update_bits(muic->regmap, SM5713_MUIC_AFCCNTL,
+				   SM5713_MUIC_AFCCTRL_ENAFC, 0);
+		regmap_write(muic->regmap, SM5713_MUIC_INTMASK2, intmask2 & 0xc0);
+		dev_info(muic->dev,
+			 "AFC 9V handshake %s (irqafc=%#04x dt1=%#04x afccntl=%#04x cntl2=%#04x)\n",
+			 ok ? "accepted" : "failed", irqafc, dt1, afccntl, afccntl2);
+	}
+
+	if (ok != muic->hv_9v) {
+		muic->hv_9v = ok;
+		if (muic->psy)
+			power_supply_changed(muic->psy);
+	}
+out:
+	mutex_unlock(&muic->lock);
+}
+
 static void sm5713_muic_poll(struct work_struct *work)
 {
 	struct sm5713_muic *muic =
@@ -80,7 +175,9 @@ static void sm5713_muic_poll(struct work_struct *work)
 		regmap_read(muic->regmap, SM5713_MUIC_ADC, &adc);
 		regmap_read(muic->regmap, SM5713_MUIC_CNTL, &cntl);
 
-		if (otg != muic->otg || usb_type != muic->usb_type) {
+		bool changed = (otg != muic->otg || usb_type != muic->usb_type);
+
+		if (changed) {
 			dev_info(muic->dev,
 				 "type %d -> %d, otg %d -> %d (DEVICETYPE1 %#04x DEVICETYPE2 %#04x ADC %#04x CNTL %#04x)\n",
 				 muic->usb_type, usb_type, muic->otg, otg,
@@ -110,13 +207,39 @@ static void sm5713_muic_poll(struct work_struct *work)
 			}
 		}
 
+		bool data_online;
+
 		muic->devtype1 = dt1;
 		muic->devtype2 = dt2;
 		muic->otg = otg;
 		muic->usb_type = usb_type;
-		muic->online = usb_type != POWER_SUPPLY_USB_TYPE_UNKNOWN;
+		data_online = (usb_type == POWER_SUPPLY_USB_TYPE_SDP ||
+			       usb_type == POWER_SUPPLY_USB_TYPE_CDP);
+		if (data_online != muic->online) {
+			if (data_online)
+				pm_stay_awake(muic->dev);
+			else
+				pm_relax(muic->dev);
+		}
+		muic->online = data_online;
 		muic->adc = adc;
 		muic->cntl = cntl;
+
+		if ((dt1 & (SM5713_MUIC_DT1_AFC | SM5713_MUIC_DT1_QC20)) ||
+		    usb_type == POWER_SUPPLY_USB_TYPE_DCP) {
+			if (!muic->hv_9v && !muic->afc_tried) {
+				muic->afc_tried = true;
+				schedule_delayed_work(&muic->afc_work,
+						      msecs_to_jiffies(100));
+			}
+		} else {
+			muic->hv_9v = false;
+			muic->afc_tried = false;
+			cancel_delayed_work(&muic->afc_work);
+		}
+
+		if (changed && muic->psy)
+			power_supply_changed(muic->psy);
 	}
 
 	mutex_unlock(&muic->lock);
@@ -218,6 +341,22 @@ static int sm5713_muic_get_property(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_USB_TYPE:
 		val->intval = muic->usb_type;
 		break;
+	case POWER_SUPPLY_PROP_CURRENT_MAX:
+		if (muic->usb_type == POWER_SUPPLY_USB_TYPE_DCP)
+			val->intval = muic->hv_9v ? 1650000 : 1800000;
+		else if (muic->usb_type == POWER_SUPPLY_USB_TYPE_CDP)
+			val->intval = 1500000;
+		else if (muic->usb_type == POWER_SUPPLY_USB_TYPE_SDP)
+			val->intval = 500000;
+		else
+			val->intval = 0;
+		break;
+	case POWER_SUPPLY_PROP_VOLTAGE_MAX:
+		if (muic->usb_type == POWER_SUPPLY_USB_TYPE_UNKNOWN)
+			val->intval = 0;
+		else
+			val->intval = muic->hv_9v ? 9000000 : 5000000;
+		break;
 	default:
 		return -EINVAL;
 	}
@@ -235,6 +374,8 @@ static enum power_supply_property sm5713_muic_props[] = {
 	POWER_SUPPLY_PROP_ONLINE,
 	POWER_SUPPLY_PROP_PRESENT,
 	POWER_SUPPLY_PROP_USB_TYPE,
+	POWER_SUPPLY_PROP_CURRENT_MAX,
+	POWER_SUPPLY_PROP_VOLTAGE_MAX,
 };
 
 static const struct power_supply_desc sm5713_muic_desc = {
@@ -244,7 +385,8 @@ static const struct power_supply_desc sm5713_muic_desc = {
 	.num_properties	= ARRAY_SIZE(sm5713_muic_props),
 	.get_property	= sm5713_muic_get_property,
 	.property_is_writeable = sm5713_muic_property_is_writeable,
-	.usb_types	= BIT(POWER_SUPPLY_USB_TYPE_SDP) |
+	.usb_types	= BIT(POWER_SUPPLY_USB_TYPE_UNKNOWN) |
+			  BIT(POWER_SUPPLY_USB_TYPE_SDP) |
 			  BIT(POWER_SUPPLY_USB_TYPE_DCP) |
 			  BIT(POWER_SUPPLY_USB_TYPE_CDP),
 };
@@ -269,6 +411,7 @@ static int sm5713_muic_probe(struct i2c_client *client)
 	muic->dev = &client->dev;
 	mutex_init(&muic->lock);
 	INIT_DELAYED_WORK(&muic->work, sm5713_muic_poll);
+	INIT_DELAYED_WORK(&muic->afc_work, sm5713_muic_afc_work);
 
 	muic->regmap = devm_regmap_init_i2c(client,
 					    &sm5713_muic_regmap_config);
@@ -309,6 +452,8 @@ static int sm5713_muic_probe(struct i2c_client *client)
 
 	debugfs_create_file("otg", 0644, NULL, muic, &sm5713_muic_otg_fops);
 
+	device_init_wakeup(&client->dev, true);
+
 	sm5713_muic_poll(&muic->work.work);
 	schedule_delayed_work(&muic->work, SM5713_MUIC_POLL_PERIOD);
 
@@ -321,6 +466,7 @@ static int sm5713_muic_suspend(struct device *dev)
 
 	muic->suspended = true;
 	cancel_delayed_work_sync(&muic->work);
+	cancel_delayed_work_sync(&muic->afc_work);
 	return 0;
 }
 
@@ -341,6 +487,11 @@ static void sm5713_muic_remove(struct i2c_client *client)
 	struct sm5713_muic *muic = i2c_get_clientdata(client);
 
 	cancel_delayed_work_sync(&muic->work);
+	cancel_delayed_work_sync(&muic->afc_work);
+	if (muic->online) {
+		pm_relax(muic->dev);
+		muic->online = false;
+	}
 	if (muic->typec_partner)
 		typec_unregister_partner(muic->typec_partner);
 	if (muic->typec_port)

@@ -244,6 +244,14 @@ config MUIC_SM5713
 	  reports the detected cable type (SDP, DCP, CDP or an OTG accessory)
 	  so that charging current can follow the attached source.
 
+config USBPD_SM5713
+	tristate "Silicon Mitus SM5713 USB-PD sink"
+	depends on I2C
+	select REGMAP_I2C
+	help
+	  Say Y to enable the USB-PD sink controller found in the Silicon
+	  Mitus SM5713 for Type-C PD power negotiation.
+
 config CHARGER_SM5713
 	tristate "Silicon Mitus SM5713 charger"
 	depends on I2C

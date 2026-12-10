@@ -44,11 +44,12 @@
 #define SM5713_CHG_CHGCNTL4_VMASK	GENMASK(5, 0)
 #define SM5713_CHG_CC_MIN_MA		100
 #define SM5713_CHG_CC_STEP_MA		50
-#define SM5713_CHG_CC_MAX_MA		2000
+#define SM5713_CHG_CC_MAX_MA		2350
 
 #define SM5713_CHG_LIMIT_SDP		500
 #define SM5713_CHG_LIMIT_CDP		1500
 #define SM5713_CHG_LIMIT_DCP		1800
+#define SM5713_CHG_LIMIT_HV		1650
 
 #define SM5713_CHG_WDT_PERIOD		msecs_to_jiffies(30000)
 
@@ -58,7 +59,7 @@
 #define SM5713_CHG_BSTOUT_5100MV	0x6
 #define SM5713_CHG_OTG_CURRENT_900MA	(0x1 << 6)
 
-#define SM5713_CHG_CABLE_PERIOD		msecs_to_jiffies(2000)
+#define SM5713_CHG_CABLE_PERIOD		msecs_to_jiffies(1000)
 
 struct sm5713_charger {
 	struct device *dev;
@@ -69,10 +70,17 @@ struct sm5713_charger {
 	struct delayed_work cable_work;
 	struct delayed_work limit_work;
 	struct power_supply *muic;
+	struct power_supply *pd;
 	unsigned int input_limit_ma;
 	bool input_limit_user;
+	unsigned int cc_ma;
+	bool cc_user;
+	int usb_type;
 	unsigned int end_threshold;
 	bool limit_active;
+	bool temp_inhibit;
+	u8 temp_throttle;
+	bool hv_9v;
 	bool vbus;
 	bool charging;
 	int health;
@@ -172,13 +180,16 @@ static void sm5713_chg_kick_watchdog(struct sm5713_charger *chg)
 
 	__sm5713_chg_update_limit(chg);
 
-	if (chg->vbus && !chg->limit_active) {
+	if (chg->vbus && !chg->limit_active && !chg->temp_inhibit) {
 		sm5713_chg_update_bits(chg, SM5713_CHG_CNTL1,
 				       SM5713_CHG_CNTL1_ENQ4FET,
 				       SM5713_CHG_CNTL1_ENQ4FET);
 		sm5713_chg_update_bits(chg, SM5713_CHG_WDTCNTL,
 				       SM5713_CHG_WDTCNTL_RESET,
 				       SM5713_CHG_WDTCNTL_RESET);
+	} else if (chg->vbus && (chg->limit_active || chg->temp_inhibit)) {
+		sm5713_chg_update_bits(chg, SM5713_CHG_CNTL1,
+				       SM5713_CHG_CNTL1_ENQ4FET, 0);
 	}
 
 out:
@@ -204,6 +215,7 @@ static int sm5713_chg_set_cc_current(struct sm5713_charger *chg, unsigned int mA
 
 	dev_info(chg->dev, "constant charge current %u mA (CHGCNTL2 %#04x)\n",
 		 SM5713_CHG_CC_MIN_MA + code * SM5713_CHG_CC_STEP_MA, code);
+	chg->cc_ma = SM5713_CHG_CC_MIN_MA + code * SM5713_CHG_CC_STEP_MA;
 
 	return 0;
 }
@@ -283,36 +295,148 @@ static void sm5713_chg_cable_work(struct work_struct *work)
 		container_of(to_delayed_work(work), struct sm5713_charger,
 			     cable_work);
 	union power_supply_propval val;
-	unsigned int limit;
+	struct power_supply *bat;
+	unsigned int limit = SM5713_CHG_LIMIT_SDP;
+	unsigned int cc_ma = SM5713_CHG_LIMIT_SDP;
+	bool prev_inhibit, prev_vbus, prev_charging, changed;
+	int prev_usb_type;
 
 	mutex_lock(&chg->lock);
+
+	prev_vbus = chg->vbus;
+	prev_charging = chg->charging;
+	prev_usb_type = chg->usb_type;
+	sm5713_chg_refresh(chg);
 
 	if (!chg->muic)
 		chg->muic = power_supply_get_by_name("sm5713-muic");
 
 	if (chg->muic) {
+		chg->hv_9v = false;
+		if (!power_supply_get_property(chg->muic,
+					       POWER_SUPPLY_PROP_VOLTAGE_MAX,
+					       &val) &&
+		    val.intval >= 9000000)
+			chg->hv_9v = true;
+
 		if (power_supply_get_property(chg->muic,
 					      POWER_SUPPLY_PROP_USB_TYPE, &val)) {
-			limit = SM5713_CHG_LIMIT_SDP;
+			chg->usb_type = POWER_SUPPLY_USB_TYPE_UNKNOWN;
 		} else {
+			chg->usb_type = val.intval;
 			switch (val.intval) {
 			case POWER_SUPPLY_USB_TYPE_DCP:
-				limit = SM5713_CHG_LIMIT_DCP;
+				limit = chg->hv_9v ? SM5713_CHG_LIMIT_HV :
+						     SM5713_CHG_LIMIT_DCP;
+				cc_ma = chg->hv_9v ? SM5713_CHG_CC_MAX_MA : 2000;
 				break;
 			case POWER_SUPPLY_USB_TYPE_CDP:
 				limit = SM5713_CHG_LIMIT_CDP;
+				cc_ma = SM5713_CHG_LIMIT_CDP;
 				break;
 			default:
 				limit = SM5713_CHG_LIMIT_SDP;
+				cc_ma = SM5713_CHG_LIMIT_SDP;
 				break;
 			}
 		}
-
-		if (!chg->input_limit_user)
-			sm5713_chg_apply_input_limit(chg, limit);
 	}
 
+	if (!chg->pd)
+		chg->pd = power_supply_get_by_name("sm5713-pd");
+
+	if (chg->pd &&
+	    !power_supply_get_property(chg->pd, POWER_SUPPLY_PROP_ONLINE, &val) &&
+	    val.intval) {
+		unsigned int pd_mv = 0, pd_ma = 0;
+
+		if (!power_supply_get_property(chg->pd,
+					       POWER_SUPPLY_PROP_VOLTAGE_MAX,
+					       &val))
+			pd_mv = val.intval / 1000;
+		if (!power_supply_get_property(chg->pd,
+					       POWER_SUPPLY_PROP_CURRENT_MAX,
+					       &val))
+			pd_ma = val.intval / 1000;
+
+		if (pd_mv >= 9000) {
+			chg->hv_9v = true;
+			chg->usb_type = POWER_SUPPLY_USB_TYPE_PD;
+			limit = min((unsigned int)SM5713_CHG_LIMIT_HV,
+				    pd_ma ? pd_ma : SM5713_CHG_LIMIT_HV);
+			cc_ma = SM5713_CHG_CC_MAX_MA;
+		} else if (pd_mv >= 5000 && pd_ma > limit) {
+			chg->usb_type = POWER_SUPPLY_USB_TYPE_PD;
+			limit = min(pd_ma, (unsigned int)SM5713_CHG_LIMIT_DCP);
+			cc_ma = min(pd_ma, 2000U);
+		}
+	}
+
+	prev_inhibit = chg->temp_inhibit;
+	bat = power_supply_get_by_name("battery");
+	if (bat) {
+		if (!power_supply_get_property(bat, POWER_SUPPLY_PROP_TEMP, &val)) {
+			int temp = val.intval;
+
+			if (temp <= 0 || temp >= 500)
+				chg->temp_inhibit = true;
+			else if (chg->temp_inhibit && temp > 20 && temp < 480)
+				chg->temp_inhibit = false;
+
+			if (temp >= 480)
+				chg->temp_throttle = 2;
+			else if (chg->temp_throttle >= 2 && temp <= 460)
+				chg->temp_throttle = 1;
+
+			if (temp >= 450 && chg->temp_throttle < 1)
+				chg->temp_throttle = 1;
+			else if (chg->temp_throttle == 1 && temp <= 430)
+				chg->temp_throttle = 0;
+
+			if (chg->temp_throttle >= 2) {
+				limit = min(limit, 500U);
+				cc_ma = min(cc_ma, 500U);
+			} else if (chg->temp_throttle == 1) {
+				limit = min(limit, 1000U);
+				cc_ma = min(cc_ma, 1000U);
+			}
+		}
+		power_supply_put(bat);
+	}
+
+	if (chg->muic && !chg->input_limit_user)
+		sm5713_chg_apply_input_limit(chg, limit);
+
+	if (chg->muic && !chg->cc_user && cc_ma != chg->cc_ma)
+		sm5713_chg_set_cc_current(chg, cc_ma);
+
+	if (chg->vbus && (!prev_vbus || chg->temp_inhibit != prev_inhibit)) {
+		bool allow = !(chg->limit_active || chg->temp_inhibit);
+
+		sm5713_chg_update_bits(chg, SM5713_CHG_CNTL1,
+				       SM5713_CHG_CNTL1_ENQ4FET,
+				       allow ? SM5713_CHG_CNTL1_ENQ4FET : 0);
+		if (allow)
+			sm5713_chg_update_bits(chg, SM5713_CHG_WDTCNTL,
+					       SM5713_CHG_WDTCNTL_RESET,
+					       SM5713_CHG_WDTCNTL_RESET);
+		sm5713_chg_refresh(chg);
+	}
+
+	changed = (chg->vbus != prev_vbus || chg->charging != prev_charging ||
+		   chg->usb_type != prev_usb_type);
+
 	mutex_unlock(&chg->lock);
+
+	if (changed) {
+		if (chg->psy)
+			power_supply_changed(chg->psy);
+		bat = power_supply_get_by_name("battery");
+		if (bat) {
+			power_supply_changed(bat);
+			power_supply_put(bat);
+		}
+	}
 
 	if (chg->suspended)
 		return;
@@ -446,7 +570,9 @@ static int sm5713_chg_get_property(struct power_supply *psy,
 		val->intval = chg->vbus;
 		break;
 	case POWER_SUPPLY_PROP_ONLINE:
-		val->intval = chg->vbus;
+		val->intval = chg->vbus &&
+			chg->usb_type != POWER_SUPPLY_USB_TYPE_SDP &&
+			chg->usb_type != POWER_SUPPLY_USB_TYPE_CDP;
 		break;
 	case POWER_SUPPLY_PROP_HEALTH:
 		val->intval = chg->health;
@@ -457,10 +583,19 @@ static int sm5713_chg_get_property(struct power_supply *psy,
 			POWER_SUPPLY_CHARGE_TYPE_NONE;
 		break;
 	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
+	case POWER_SUPPLY_PROP_CURRENT_MAX:
 		val->intval = chg->input_limit_ma * 1000;
+		break;
+	case POWER_SUPPLY_PROP_VOLTAGE_MAX:
+		if (!chg->vbus)
+			val->intval = 0;
+		else
+			val->intval = chg->hv_9v ? 9000000 : 5000000;
 		break;
 	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT:
 		ret = sm5713_chg_get_cc_current(chg, &val->intval);
+		if (!ret)
+			val->intval *= 1000;
 		break;
 	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE:
 		ret = sm5713_chg_get_cc_voltage(chg, &val->intval);
@@ -496,6 +631,8 @@ static int sm5713_chg_set_property(struct power_supply *psy,
 		break;
 	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT:
 		ret = sm5713_chg_set_cc_current(chg, val->intval / 1000);
+		if (!ret)
+			chg->cc_user = true;
 		break;
 	case POWER_SUPPLY_PROP_CHARGE_CONTROL_END_THRESHOLD:
 		if (val->intval < 0 || val->intval > 100) {
@@ -544,6 +681,8 @@ static enum power_supply_property sm5713_chg_props[] = {
 	POWER_SUPPLY_PROP_HEALTH,
 	POWER_SUPPLY_PROP_CHARGE_TYPE,
 	POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT,
+	POWER_SUPPLY_PROP_CURRENT_MAX,
+	POWER_SUPPLY_PROP_VOLTAGE_MAX,
 	POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT,
 	POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE,
 	POWER_SUPPLY_PROP_CHARGE_CONTROL_END_THRESHOLD,

@@ -1170,4 +1170,13 @@
 			thermal-zone = "G3D";
 		};
 	};
+
+	exynos_adc: adc@11c30000 {
+		compatible = "samsung,exynos-adc-v3";
+		reg = <0x0 0x11c30000 0x100>;
+		interrupts = <GIC_SPI 271 IRQ_TYPE_LEVEL_HIGH>;
+		#io-channel-cells = <1>;
+		clocks = <&cmu_cmgp CLK_GOUT_CMGP_ADC_PCLK_S0>;
+		clock-names = "adc";
+	};
 };

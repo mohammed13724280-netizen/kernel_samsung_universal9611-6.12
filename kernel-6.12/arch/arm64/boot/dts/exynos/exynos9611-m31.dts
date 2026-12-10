@@ -472,6 +472,12 @@
 		mode-recovery = <0x12345674>;
 		mode-bootloader = <0x1234567d>;
 	};
+	bat: battery {
+		compatible = "simple-battery";
+		charge-full-design-microamp-hours = <6000000>;
+		voltage-max-design-microvolt = <4400000>;
+		voltage-min-design-microvolt = <3400000>;
+	};
 };
 
 &pinctrl_alive {
@@ -502,6 +508,13 @@
 		samsung,pin-pud = <0>;
 		samsung,pin-drv = <0>;
 	};
+
+	usbpd_irq: usbpd-irq-pins {
+		samsung,pins = "gpa2-3";
+		samsung,pin-function = <0xf>;
+		samsung,pin-pud = <0>;
+		samsung,pin-drv = <0>;
+	};
 };
 
 &pinctrl_top {
@@ -512,12 +525,27 @@
 	};
 };
 
+&i2c_0 {
+	status = "okay";
+
+	usbpd: usbpd@33 {
+		compatible = "samsung,sm5713-usbpd";
+		reg = <0x33>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&usbpd_irq>;
+		interrupts-extended = <&gpa2 3 IRQ_TYPE_LEVEL_LOW>;
+	};
+};
+
 &i2c_1 {
 	status = "okay";
 
 	fuel_gauge: fuel-gauge@71 {
 		compatible = "siliconmitus,sm5713-fuelgauge";
 		reg = <0x71>;
+		monitored-battery = <&bat>;
+		io-channels = <&exynos_adc 1>;
+		io-channel-names = "bat-thm";
 	};
 
 	charger: charger@49 {
