@@ -115,6 +115,11 @@
 			max-reason = <0>;
 		};
 
+		wifibt_if {
+			compatible = "exynos,wifibt_if";
+			size = <0x1000000>;
+		};
+
 		debug_snapshot_kevents@f9f10000 {
 			reg = <0x0 0xf9f10000 0x800000>;
 			no-map;

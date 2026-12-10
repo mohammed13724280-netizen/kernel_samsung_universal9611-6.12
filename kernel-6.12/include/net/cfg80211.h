@@ -7305,6 +7305,9 @@ int regulatory_set_wiphy_regd_sync(struct wiphy *wiphy,
  */
 void wiphy_apply_custom_regulatory(struct wiphy *wiphy,
 				   const struct ieee80211_regdomain *regd);
+void wiphy_apply_custom_regulatory_locked(struct wiphy *wiphy,
+					  const struct ieee80211_regdomain *regd,
+					  bool lock_rtnl, bool lock_wiphy);
 
 /**
  * freq_reg_info - get regulatory information for the given frequency
