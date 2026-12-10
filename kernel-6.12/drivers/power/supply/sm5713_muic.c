@@ -7,6 +7,7 @@
 #include <linux/mutex.h>
 #include <linux/power_supply.h>
 #include <linux/regmap.h>
+#include <linux/usb/typec.h>
 #include <linux/workqueue.h>
 
 #define SM5713_MUIC_DEVICEID		0x00
@@ -36,6 +37,8 @@ struct sm5713_muic {
 	struct power_supply *psy;
 	struct mutex lock;
 	struct delayed_work work;
+	struct typec_port *typec_port;
+	struct typec_partner *typec_partner;
 	bool suspended;
 	bool online;
 	bool otg;
@@ -82,6 +85,29 @@ static void sm5713_muic_poll(struct work_struct *work)
 				 "type %d -> %d, otg %d -> %d (DEVICETYPE1 %#04x DEVICETYPE2 %#04x ADC %#04x CNTL %#04x)\n",
 				 muic->usb_type, usb_type, muic->otg, otg,
 				 dt1, dt2, adc, cntl);
+
+			if (muic->typec_port) {
+				bool attached = otg ||
+					usb_type != POWER_SUPPLY_USB_TYPE_UNKNOWN;
+
+				typec_set_data_role(muic->typec_port,
+						    otg ? TYPEC_HOST : TYPEC_DEVICE);
+				typec_set_pwr_role(muic->typec_port,
+						   otg ? TYPEC_SOURCE : TYPEC_SINK);
+
+				if (attached && !muic->typec_partner) {
+					struct typec_partner_desc desc = { };
+
+					muic->typec_partner =
+						typec_register_partner(muic->typec_port,
+								       &desc);
+					if (IS_ERR(muic->typec_partner))
+						muic->typec_partner = NULL;
+				} else if (!attached && muic->typec_partner) {
+					typec_unregister_partner(muic->typec_partner);
+					muic->typec_partner = NULL;
+				}
+			}
 		}
 
 		muic->devtype1 = dt1;
@@ -265,6 +291,20 @@ static int sm5713_muic_probe(struct i2c_client *client)
 		return dev_err_probe(&client->dev, PTR_ERR(muic->psy),
 				     "Failed to register power supply\n");
 
+	struct typec_capability typec_cap = {
+		.type = TYPEC_PORT_DRP,
+		.data = TYPEC_PORT_DRD,
+		.revision = 0x0120,
+		.prefer_role = TYPEC_SINK,
+	};
+
+	muic->typec_port = typec_register_port(&client->dev, &typec_cap);
+	if (IS_ERR(muic->typec_port)) {
+		dev_warn(&client->dev, "Failed to register Type-C port: %ld\n",
+			 PTR_ERR(muic->typec_port));
+		muic->typec_port = NULL;
+	}
+
 	i2c_set_clientdata(client, muic);
 
 	debugfs_create_file("otg", 0644, NULL, muic, &sm5713_muic_otg_fops);
@@ -301,6 +341,10 @@ static void sm5713_muic_remove(struct i2c_client *client)
 	struct sm5713_muic *muic = i2c_get_clientdata(client);
 
 	cancel_delayed_work_sync(&muic->work);
+	if (muic->typec_partner)
+		typec_unregister_partner(muic->typec_partner);
+	if (muic->typec_port)
+		typec_unregister_port(muic->typec_port);
 }
 
 static const struct of_device_id sm5713_muic_of_match[] = {
