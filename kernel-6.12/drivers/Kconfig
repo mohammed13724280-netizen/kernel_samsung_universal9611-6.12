@@ -251,4 +251,6 @@ source "drivers/fingerprint/Kconfig"
 
 source "drivers/vibrator/Kconfig"
 
+source "drivers/sensorhub/Kconfig"
+
 endmenu

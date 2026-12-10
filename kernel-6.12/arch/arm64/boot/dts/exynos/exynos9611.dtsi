@@ -681,7 +681,7 @@
 			#gpio-cells = <2>;
 		};
 
-		gpm21-gpio-bank {
+		gpm21: gpm21-gpio-bank {
 			gpio-controller;
 			#gpio-cells = <2>;
 		};
@@ -799,7 +799,7 @@
 			#gpio-cells = <2>;
 		};
 
-		gpp1-gpio-bank {
+		gpp1: gpp1-gpio-bank {
 			gpio-controller;
 			#gpio-cells = <2>;
 		};
@@ -1348,6 +1348,23 @@
 			 <&cmu_fsys CLK_GOUT_FSYS_MMC_CARD_SDCLKIN>;
 		clock-names = "biu", "ciu";
 		fifo-depth = <0x40>;
+		status = "disabled";
+	};
+
+	contexthub_0: contexthub@11980000 {
+		compatible = "samsung,exynos-nanohub";
+		interrupts = <GIC_SPI 39 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 111 IRQ_TYPE_LEVEL_HIGH>;
+		reg = <0x0 0x11980000 0x200>,
+		      <0x0 0x11200000 0x40000>,
+		      <0x0 0x111f0000 0x100>,
+		      <0x0 0x11863d20 0x10>,
+		      <0x0 0x11100000 0x100>,
+		      <0x0 0x11003010 0x10>;
+		reg-names = "mailbox", "sram", "dumpgpr",
+			    "chub_reset", "chub_baaw", "cmu_chub_qch";
+		baaw,baaw-p-apm-chub = <0x40300 0x40800 0x11900>;
+		reset-mode = "block";
 		status = "disabled";
 	};
 };

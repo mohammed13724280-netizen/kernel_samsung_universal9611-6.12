@@ -200,3 +200,5 @@ obj-$(CONFIG_UH)		+= uh/
 obj-$(CONFIG_EXYNOS_BTS)	+= bts/
 obj-$(CONFIG_SENSORS_FINGERPRINT) += fingerprint/
 obj-$(CONFIG_SEC_VIBRATOR)	+= vibrator/
+obj-$(CONFIG_SENSORS_SSP)	+= sensorhub/
+obj-$(CONFIG_SENSORS_A96T3X6)	+= sensorhub/

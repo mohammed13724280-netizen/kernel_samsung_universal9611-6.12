@@ -135,8 +135,8 @@
 		};
 
 		chub@fd000000 {
+			compatible = "exynos,chub_rmem";
 			reg = <0x0 0xfd000000 0x80000>;
-			no-map;
 		};
 	};
 
@@ -537,6 +537,31 @@
 		shmem,ipc_size = <0x80000>;
 		shmem,ipc_reg_cnt = <32>;
 	};
+
+	i2c-grip {
+		compatible = "i2c-gpio";
+		gpios = <&gpp1 2 0>, <&gpp1 3 0>;
+		i2c-gpio,delay-us = <2>;
+		pinctrl-names = "default", "on_i2c", "off_i2c";
+		pinctrl-0 = <&grip_i2c>;
+		pinctrl-1 = <&grip_i2c>;
+		pinctrl-2 = <&grip_gpio>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		a96t3x6@20 {
+			compatible = "a96t3x6";
+			pinctrl-names = "default";
+			pinctrl-0 = <&grip_int &grip_ldo>;
+			reg = <0x20>;
+			interrupt-parent = <&gpa2>;
+			interrupts = <7 0>;
+			a96t3x6,irq_gpio = <&gpa2 7 0>;
+			a96t3x6,ldo_en = <&gpg2 1 0>;
+			a96t3x6,fw_path = "abov/a96t326_m31.fw";
+			a96t3x6,firmup_cmd = <0x3b>;
+		};
+	};
 };
 
 &pinctrl_alive {
@@ -595,6 +620,12 @@
 		samsung,pin-val = <0>;
 		samsung,pin-pud = <0>;
 		samsung,pin-con-pdn = <3>;
+	};
+
+	grip_int: grip-int {
+		samsung,pins = "gpa2-7";
+		samsung,pin-function = <0xf>;
+		samsung,pin-pud = <0>;
 	};
 };
 
@@ -660,6 +691,24 @@
 		samsung,pin-function = <2>;
 		samsung,pin-pud = <1>;
 		samsung,pin-drv = <2>;
+	};
+
+	grip_ldo: grip-ldo {
+		samsung,pins = "gpg2-1";
+		samsung,pin-function = <1>;
+		samsung,pin-pud = <0>;
+	};
+
+	grip_i2c: grip-i2c {
+		samsung,pins = "gpp1-2", "gpp1-3";
+		samsung,pin-function = <2>;
+		samsung,pin-pud = <0>;
+	};
+
+	grip_gpio: grip-gpio {
+		samsung,pins = "gpp1-2", "gpp1-3";
+		samsung,pin-function = <0>;
+		samsung,pin-pud = <0>;
 	};
 };
 
@@ -850,4 +899,24 @@
 	samsung,dw-mshc-ciu-div = <3>;
 	samsung,dw-mshc-sdr-timing = <3 0>;
 	samsung,dw-mshc-ddr-timing = <3 0>;
+};
+
+&contexthub_0 {
+	status = "okay";
+	os-type = "sensorhub/shub_ramen_m31.fw";
+	chub-irq-pin-len = <0>;
+	chub-irq-pin = <>;
+	clocks = <&cmu_apm CLK_GOUT_APM_SHUB_BUS>,
+		 <&cmu_cmgp CLK_DOUT_CMGP_I2C>;
+	clock-names = "chub_bus", "cmgp_i2c";
+	sensor-ldo-en = <&gpm21 0 1>;
+
+	ssp-acc-position = <0>;
+	ssp-mag-position = <7>;
+	ssp-mag-array = /bits/ 8 <215 81 5 204 81 226 0 64 215
+				  53 81 159 237 102 254 122 0 12
+				  96 232 194 251 163 124 13 117 116>;
+	ssp-light-position = /bits/ 32 <16 39 5 31 2 6>;
+	ssp-light-cam-lux = /bits/ 32 <100 200>;
+	ssp-light-cam-br = /bits/ 32 <60 60>;
 };
