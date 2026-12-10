@@ -3,6 +3,7 @@
 /dts-v1/;
 
 #include "exynos9611.dtsi"
+#include "exynos9610-modem-s337ap.dtsi"
 #include <dt-bindings/clock/samsung,exynos9610-cmu.h>
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/input/input.h>
@@ -90,11 +91,13 @@
 		};
 
 		modem_if@ed000000 {
+			compatible = "exynos,modem_if";
 			reg = <0x0 0xed000000 0x8a00000>;
 			no-map;
 		};
 
 		cp_ram_logging@f5a00000 {
+			compatible = "exynos,cp_ram_logging";
 			reg = <0x0 0xf5a00000 0x1e00000>;
 		};
 

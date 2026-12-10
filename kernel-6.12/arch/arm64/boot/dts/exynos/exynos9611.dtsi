@@ -1306,4 +1306,13 @@
 			};
 		};
 	};
+
+	mailbox_cp: mcu_ipc@11920000 {
+		compatible = "samsung,exynos-shd-ipc-mailbox";
+		reg = <0x0 0x11920000 0x180>;
+		mcu,name = "mcu_ipc_cp";
+		mcu,id = <0>;
+		interrupts = <GIC_SPI 40 IRQ_TYPE_LEVEL_HIGH>;
+		mcu,irq_affinity_mask = <3>;
+	};
 };
