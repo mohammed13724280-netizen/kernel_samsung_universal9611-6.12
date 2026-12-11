@@ -25,6 +25,7 @@ obj-y += qcom/
 obj-y += raspberrypi/
 obj-y += renesas/
 obj-y += rockchip/
+obj-y += exynos/
 obj-y += samsung/
 obj-y += st/
 obj-y += sunxi/

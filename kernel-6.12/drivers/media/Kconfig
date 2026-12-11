@@ -9,6 +9,12 @@
 source "drivers/media/rc/Kconfig"
 source "drivers/media/cec/Kconfig"
 
+config MEDIA_M2M1SHOT
+	bool "Non-streaming m2m media processing (m2m1shot) API"
+	help
+	  Enables support for non-streaming m2m media processing API for
+	  Exynos multimedia device drivers.
+
 menuconfig MEDIA_SUPPORT
 	tristate "Multimedia support"
 	depends on HAS_IOMEM

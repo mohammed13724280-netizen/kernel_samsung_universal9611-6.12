@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: GPL-2.0
+menuconfig VIDEO_EXYNOS
+	bool "Exynos Multimedia Drivers"
+	depends on ARCH_EXYNOS || COMPILE_TEST
+	depends on VIDEO_DEV
+	help
+	  This is a representative exynos media device.
+
+if VIDEO_EXYNOS
+source "drivers/media/platform/exynos/mfc/Kconfig"
+
+config VIDEO_EXYNOS_SCALER
+	bool "Exynos Scaler (MSCL) Driver"
+	depends on VIDEO_EXYNOS
+	select V4L2_MEM2MEM_DEV
+	select VIDEOBUF2_DMA_SG
+	select MEDIA_M2M1SHOT
+	help
+	  This is a v4l2/m2m1shot driver for Exynos Scaler (MSCL) device.
+endif

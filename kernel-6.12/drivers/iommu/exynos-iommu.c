@@ -235,9 +235,15 @@ static const char * const sysmmu_v7_fault_names[] = {
  * pointer.
 */
 struct exynos_iommu_owner {
-	struct list_head controllers;	/* list of sysmmu_drvdata.owner_node */
+	struct list_head controllers;
 	struct iommu_domain *domain;	/* domain this device is attached */
 	struct mutex rpm_lock;		/* for runtime pm of all sysmmus */
+};
+
+struct exynos_iommu_ctrl {
+	struct sysmmu_drvdata *data;
+	struct device_link *link;
+	struct list_head node;
 };
 
 /*
@@ -297,7 +303,8 @@ struct sysmmu_drvdata {
 	bool active;			/* current status */
 	struct exynos_iommu_domain *domain; /* domain we belong to */
 	struct list_head domain_node;	/* node for domain clients list */
-	struct list_head owner_node;	/* node for owner controllers list */
+	struct iommu_group *group;
+	unsigned int attach_count;
 	phys_addr_t pgtable;		/* assigned page table structure */
 	unsigned int version;		/* our version */
 
@@ -987,7 +994,8 @@ static int exynos_iommu_identity_attach(struct iommu_domain *identity_domain,
 	struct exynos_iommu_owner *owner = dev_iommu_priv_get(dev);
 	struct exynos_iommu_domain *domain;
 	phys_addr_t pagetable;
-	struct sysmmu_drvdata *data, *next;
+	struct sysmmu_drvdata *data;
+	struct exynos_iommu_ctrl *ctrl;
 	unsigned long flags;
 
 	if (owner->domain == identity_domain)
@@ -998,21 +1006,28 @@ static int exynos_iommu_identity_attach(struct iommu_domain *identity_domain,
 
 	mutex_lock(&owner->rpm_lock);
 
-	list_for_each_entry(data, &owner->controllers, owner_node) {
-		pm_runtime_get_noresume(data->sysmmu);
-		if (pm_runtime_active(data->sysmmu))
-			__sysmmu_disable(data);
-		pm_runtime_put(data->sysmmu);
+	list_for_each_entry(ctrl, &owner->controllers, node) {
+		data = ctrl->data;
+		spin_lock_irqsave(&domain->lock, flags);
+		spin_lock(&data->lock);
+		if (data->domain == domain && data->attach_count > 0 &&
+		    --data->attach_count == 0) {
+			data->pgtable = 0;
+			data->domain = NULL;
+			list_del_init(&data->domain_node);
+			spin_unlock(&data->lock);
+			spin_unlock_irqrestore(&domain->lock, flags);
+			pm_runtime_get_noresume(data->sysmmu);
+			if (pm_runtime_active(data->sysmmu))
+				__sysmmu_disable(data);
+			pm_runtime_put(data->sysmmu);
+		} else {
+			spin_unlock(&data->lock);
+			spin_unlock_irqrestore(&domain->lock, flags);
+		}
 	}
 
 	spin_lock_irqsave(&domain->lock, flags);
-	list_for_each_entry_safe(data, next, &domain->clients, domain_node) {
-		spin_lock(&data->lock);
-		data->pgtable = 0;
-		data->domain = NULL;
-		list_del_init(&data->domain_node);
-		spin_unlock(&data->lock);
-	}
 	owner->domain = identity_domain;
 	spin_unlock_irqrestore(&domain->lock, flags);
 
@@ -1037,6 +1052,7 @@ static int exynos_iommu_attach_device(struct iommu_domain *iommu_domain,
 {
 	struct exynos_iommu_domain *domain = to_exynos_domain(iommu_domain);
 	struct exynos_iommu_owner *owner = dev_iommu_priv_get(dev);
+	struct exynos_iommu_ctrl *ctrl;
 	struct sysmmu_drvdata *data;
 	phys_addr_t pagetable = virt_to_phys(domain->pgtable);
 	unsigned long flags;
@@ -1049,17 +1065,22 @@ static int exynos_iommu_attach_device(struct iommu_domain *iommu_domain,
 	mutex_lock(&owner->rpm_lock);
 
 	spin_lock_irqsave(&domain->lock, flags);
-	list_for_each_entry(data, &owner->controllers, owner_node) {
+	list_for_each_entry(ctrl, &owner->controllers, node) {
+		data = ctrl->data;
 		spin_lock(&data->lock);
-		data->pgtable = pagetable;
-		data->domain = domain;
-		list_add_tail(&data->domain_node, &domain->clients);
+		if (data->attach_count == 0) {
+			data->pgtable = pagetable;
+			data->domain = domain;
+			list_add_tail(&data->domain_node, &domain->clients);
+		}
+		data->attach_count++;
 		spin_unlock(&data->lock);
 	}
 	owner->domain = iommu_domain;
 	spin_unlock_irqrestore(&domain->lock, flags);
 
-	list_for_each_entry(data, &owner->controllers, owner_node) {
+	list_for_each_entry(ctrl, &owner->controllers, node) {
+		data = ctrl->data;
 		pm_runtime_get_noresume(data->sysmmu);
 		if (pm_runtime_active(data->sysmmu))
 			__sysmmu_enable(data);
@@ -1399,38 +1420,66 @@ static phys_addr_t exynos_iommu_iova_to_phys(struct iommu_domain *iommu_domain,
 static struct iommu_device *exynos_iommu_probe_device(struct device *dev)
 {
 	struct exynos_iommu_owner *owner = dev_iommu_priv_get(dev);
-	struct sysmmu_drvdata *data;
+	struct exynos_iommu_ctrl *ctrl;
 
 	if (!has_sysmmu(dev))
 		return ERR_PTR(-ENODEV);
 
-	list_for_each_entry(data, &owner->controllers, owner_node) {
+	list_for_each_entry(ctrl, &owner->controllers, node) {
 		/*
 		 * SYSMMU will be runtime activated via device link
 		 * (dependency) to its master device, so there are no
 		 * direct calls to pm_runtime_get/put in this driver.
 		 */
-		data->link = device_link_add(dev, data->sysmmu,
+		ctrl->link = device_link_add(dev, ctrl->data->sysmmu,
 					     DL_FLAG_STATELESS |
 					     DL_FLAG_PM_RUNTIME);
 	}
 
 	/* There is always at least one entry, see exynos_iommu_of_xlate() */
-	data = list_first_entry(&owner->controllers,
-				struct sysmmu_drvdata, owner_node);
+	ctrl = list_first_entry(&owner->controllers,
+				struct exynos_iommu_ctrl, node);
 
-	return &data->iommu;
+	return &ctrl->data->iommu;
 }
 
 static void exynos_iommu_release_device(struct device *dev)
 {
 	struct exynos_iommu_owner *owner = dev_iommu_priv_get(dev);
-	struct sysmmu_drvdata *data;
+	struct exynos_iommu_ctrl *ctrl, *tmp;
 
 	WARN_ON(exynos_iommu_identity_attach(&exynos_identity_domain, dev));
 
-	list_for_each_entry(data, &owner->controllers, owner_node)
-		device_link_del(data->link);
+	list_for_each_entry_safe(ctrl, tmp, &owner->controllers, node) {
+		device_link_del(ctrl->link);
+		list_del(&ctrl->node);
+		kfree(ctrl);
+	}
+	kfree(owner);
+	dev_iommu_priv_set(dev, NULL);
+}
+
+static struct iommu_group *exynos_iommu_device_group(struct device *dev)
+{
+	struct exynos_iommu_owner *owner = dev_iommu_priv_get(dev);
+	struct exynos_iommu_ctrl *ctrl;
+	struct iommu_group *group = NULL;
+
+	if (owner) {
+		list_for_each_entry(ctrl, &owner->controllers, node) {
+			if (ctrl->data->group)
+				return iommu_group_ref_get(ctrl->data->group);
+		}
+	}
+
+	group = generic_device_group(dev);
+	if (IS_ERR(group) || !owner)
+		return group;
+
+	list_for_each_entry(ctrl, &owner->controllers, node)
+		ctrl->data->group = group;
+
+	return group;
 }
 
 static int exynos_iommu_of_xlate(struct device *dev,
@@ -1438,7 +1487,8 @@ static int exynos_iommu_of_xlate(struct device *dev,
 {
 	struct platform_device *sysmmu = of_find_device_by_node(spec->np);
 	struct exynos_iommu_owner *owner = dev_iommu_priv_get(dev);
-	struct sysmmu_drvdata *data, *entry;
+	struct sysmmu_drvdata *data;
+	struct exynos_iommu_ctrl *ctrl, *entry;
 
 	if (!sysmmu)
 		return -ENODEV;
@@ -1459,11 +1509,16 @@ static int exynos_iommu_of_xlate(struct device *dev,
 		dev_iommu_priv_set(dev, owner);
 	}
 
-	list_for_each_entry(entry, &owner->controllers, owner_node)
-		if (entry == data)
+	list_for_each_entry(entry, &owner->controllers, node)
+		if (entry->data == data)
 			return 0;
 
-	list_add_tail(&data->owner_node, &owner->controllers);
+	ctrl = kzalloc(sizeof(*ctrl), GFP_KERNEL);
+	if (!ctrl)
+		return -ENOMEM;
+
+	ctrl->data = data;
+	list_add_tail(&ctrl->node, &owner->controllers);
 	data->master = dev;
 
 	return 0;
@@ -1472,7 +1527,7 @@ static int exynos_iommu_of_xlate(struct device *dev,
 static const struct iommu_ops exynos_iommu_ops = {
 	.identity_domain = &exynos_identity_domain,
 	.domain_alloc_paging = exynos_iommu_domain_alloc_paging,
-	.device_group = generic_device_group,
+	.device_group = exynos_iommu_device_group,
 	.probe_device = exynos_iommu_probe_device,
 	.release_device = exynos_iommu_release_device,
 	.get_resv_regions = iommu_dma_get_resv_regions,
