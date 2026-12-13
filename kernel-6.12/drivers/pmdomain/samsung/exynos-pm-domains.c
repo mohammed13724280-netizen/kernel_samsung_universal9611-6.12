@@ -20,6 +20,8 @@
 #include <linux/of_address.h>
 #include <linux/pm_runtime.h>
 
+#include "exynos9610-pd-seq.h"
+
 struct exynos_pm_domain_config {
 	/* Value for LOCAL_PWR_CFG and STATUS fields for each domain */
 	u32 local_pwr_cfg;
@@ -30,12 +32,58 @@ struct exynos_pm_domain_config {
  */
 struct exynos_pm_domain {
 	void __iomem *base;
+	void __iomem *cmu_base;
+	void __iomem *sysreg_base;
+	const struct exynos9610_pd_desc *desc;
+	u32 *saved_vals;
+	bool saved_valid;
 	struct generic_pm_domain pd;
 	u32 local_pwr_cfg;
 	u32 tzpc_addr;
 };
 
 #define EXYNOS_SMC_PREPARE_PD_ONOFF	0x82000410
+
+static void exynos9610_pd_save(struct exynos_pm_domain *pd)
+{
+	size_t i;
+
+	if (!pd->desc || !pd->saved_vals)
+		return;
+
+	for (i = 0; i < pd->desc->num_regs; i++) {
+		const struct exynos9610_pd_reg *r = &pd->desc->regs[i];
+		void __iomem *base = (r->base_pa == pd->desc->cmu_pa)
+				     ? pd->cmu_base : pd->sysreg_base;
+
+		pd->saved_vals[i] = readl_relaxed(base + r->offset) & r->mask;
+	}
+	pd->saved_valid = true;
+}
+
+static void exynos9610_pd_restore(struct exynos_pm_domain *pd)
+{
+	size_t i;
+
+	if (!pd->desc || !pd->saved_vals || !pd->saved_valid)
+		return;
+
+	for (i = 0; i < pd->desc->num_regs; i++) {
+		const struct exynos9610_pd_reg *r = &pd->desc->regs[i];
+		void __iomem *base = (r->base_pa == pd->desc->cmu_pa)
+				     ? pd->cmu_base : pd->sysreg_base;
+
+		if (r->mask == U32_MAX) {
+			writel_relaxed(pd->saved_vals[i], base + r->offset);
+		} else {
+			u32 val = readl_relaxed(base + r->offset);
+
+			val = (val & ~r->mask) | pd->saved_vals[i];
+			writel_relaxed(val, base + r->offset);
+		}
+	}
+	pd->saved_valid = false;
+}
 
 static int exynos_pd_power(struct generic_pm_domain *domain, bool power_on)
 {
@@ -48,20 +96,43 @@ static int exynos_pd_power(struct generic_pm_domain *domain, bool power_on)
 	pd = container_of(domain, struct exynos_pm_domain, pd);
 	base = pd->base;
 
-	if (!power_on && pd->tzpc_addr)
-		arm_smccc_smc(EXYNOS_SMC_PREPARE_PD_ONOFF, 0, pd->tzpc_addr,
-			      0, 0, 0, 0, 0, &res);
+	if (!power_on) {
+		exynos9610_pd_save(pd);
+		wmb();
+		if (pd->tzpc_addr)
+			arm_smccc_smc(EXYNOS_SMC_PREPARE_PD_ONOFF, 0,
+				      pd->tzpc_addr, 0, 0, 0, 0, 0, &res);
+	}
 
 	pwr = power_on ? pd->local_pwr_cfg : 0;
 	writel_relaxed(pwr, base);
+	wmb();
 
-	/* Wait max 1ms */
-	timeout = 10;
+	timeout = 20;
 
 	while ((readl_relaxed(base + 0x4) & pd->local_pwr_cfg) != pwr) {
 		if (!timeout) {
 			op = (power_on) ? "enable" : "disable";
-			pr_err("Power domain %s %s failed\n", domain->name, op);
+			pr_err("Power domain %s %s failed (status=0x%x opt=0x%x)\n",
+			       domain->name, op,
+			       readl_relaxed(base + 0x4),
+			       readl_relaxed(base + 0x8));
+			if (!power_on) {
+				u32 rb_timeout = 20;
+
+				writel_relaxed(pd->local_pwr_cfg, base);
+				wmb();
+				while ((readl_relaxed(base + 0x4) & pd->local_pwr_cfg) !=
+				       pd->local_pwr_cfg && rb_timeout--) {
+					cpu_relax();
+					usleep_range(80, 100);
+				}
+				if (pd->tzpc_addr)
+					arm_smccc_smc(EXYNOS_SMC_PREPARE_PD_ONOFF, 1,
+						      pd->tzpc_addr, 0, 0, 0, 0, 0, &res);
+				exynos9610_pd_restore(pd);
+				wmb();
+			}
 			return -ETIMEDOUT;
 		}
 		timeout--;
@@ -69,9 +140,17 @@ static int exynos_pd_power(struct generic_pm_domain *domain, bool power_on)
 		usleep_range(80, 100);
 	}
 
-	if (power_on && pd->tzpc_addr)
-		arm_smccc_smc(EXYNOS_SMC_PREPARE_PD_ONOFF, 1, pd->tzpc_addr,
-			      0, 0, 0, 0, 0, &res);
+	if (power_on) {
+		if (pd->tzpc_addr) {
+			arm_smccc_smc(EXYNOS_SMC_PREPARE_PD_ONOFF, 1,
+				      pd->tzpc_addr, 0, 0, 0, 0, 0, &res);
+			pr_info("exynos_pd_power: %s on tzpc=0x%x smc_ret=%ld status=0x%x\n",
+				domain->name, pd->tzpc_addr, res.a0,
+				readl_relaxed(base + 0x4));
+		}
+		exynos9610_pd_restore(pd);
+		wmb();
+	}
 
 	return 0;
 }
@@ -142,7 +221,53 @@ static int exynos_pd_probe(struct platform_device *pdev)
 	pd->local_pwr_cfg = pm_domain_cfg->local_pwr_cfg;
 	of_property_read_u32(np, "samsung,tzpc-addr", &pd->tzpc_addr);
 
-	on = readl_relaxed(pd->base + 0x4) & pd->local_pwr_cfg;
+	{
+		struct resource r;
+		size_t i;
+
+		if (of_address_to_resource(np, 0, &r) == 0) {
+			for (i = 0; i < ARRAY_SIZE(exynos9610_pd_descs); i++) {
+				const struct exynos9610_pd_desc *d = &exynos9610_pd_descs[i];
+
+				if (r.start != d->pmu_pa)
+					continue;
+				pd->cmu_base = devm_ioremap(dev, d->cmu_pa, 0x4000);
+				pd->sysreg_base = devm_ioremap(dev, d->sysreg_pa, 0x2000);
+				pd->saved_vals = devm_kcalloc(dev, d->num_regs,
+							      sizeof(u32), GFP_KERNEL);
+				if (pd->cmu_base && pd->sysreg_base && pd->saved_vals) {
+					void __iomem *mem_opt;
+					u32 opt;
+
+					pd->desc = d;
+					opt = readl_relaxed(pd->base + 0x8);
+					opt = (opt & ~0x3U) | 0x2U;
+					writel_relaxed(opt, pd->base + 0x8);
+
+					mem_opt = ioremap(d->pmu_pa + 0xa08, sizeof(u32));
+					if (mem_opt) {
+						opt = readl_relaxed(mem_opt);
+						opt = (opt & ~0x3U) | 0x2U;
+						writel_relaxed(opt, mem_opt);
+						iounmap(mem_opt);
+					}
+					pr_info("exynos_pd_probe: %s wired 4.14 CMU save/restore (%zu regs)\n",
+						d->name, d->num_regs);
+				}
+				break;
+			}
+		}
+	}
+
+	on = (readl_relaxed(pd->base + 0x4) & pd->local_pwr_cfg) == pd->local_pwr_cfg;
+	if (on && pd->tzpc_addr) {
+		struct arm_smccc_res res;
+
+		arm_smccc_smc(EXYNOS_SMC_PREPARE_PD_ONOFF, 1, pd->tzpc_addr,
+			      0, 0, 0, 0, 0, &res);
+		pr_info("exynos_pd_probe: %s already on, tzpc=0x%x smc_ret=%ld\n",
+			pd->pd.name, pd->tzpc_addr, res.a0);
+	}
 
 	if (of_property_read_bool(np, "samsung,always-on")) {
 		pd->pd.flags |= GENPD_FLAG_ALWAYS_ON;

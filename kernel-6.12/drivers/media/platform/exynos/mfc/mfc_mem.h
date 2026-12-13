@@ -24,7 +24,7 @@ static inline dma_addr_t mfc_mem_get_daddr_vb(
 	struct vb2_buffer *vb, unsigned int n)
 {
 	struct sg_table *sgt = vb2_dma_sg_plane_desc(vb, n);
-	dma_addr_t addr = sgt ? sg_dma_address(sgt->sgl) : 0;
+	dma_addr_t addr = sgt ? sg_dma_address(sgt->sgl) + vb->planes[n].data_offset : 0;
 
 	WARN_ON((addr == 0) || IS_ERR_VALUE(addr));
 

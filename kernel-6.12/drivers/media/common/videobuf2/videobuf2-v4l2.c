@@ -24,6 +24,7 @@
 #include <linux/poll.h>
 #include <linux/sched.h>
 #include <linux/slab.h>
+#include <linux/sync_file.h>
 #include <trace/hooks/vb2.h>
 
 #include <media/v4l2-common.h>
@@ -223,6 +224,8 @@ static int vb2_fill_vb2_v4l2_buffer(struct vb2_buffer *vb, struct v4l2_buffer *b
 					b->m.planes[plane].m.fd;
 				planes[plane].length =
 					b->m.planes[plane].length;
+				planes[plane].data_offset =
+					b->m.planes[plane].data_offset;
 
 				trace_android_vh_vb2_plane_fill_v4l2_plane(
 					&planes[plane], &b->m.planes[plane]);
@@ -503,6 +506,17 @@ static void __fill_v4l2_buffer(struct vb2_buffer *vb, void *pb)
 	b->sequence = vbuf->sequence;
 	b->reserved2 = 0;
 	b->request_fd = 0;
+	if (vb->out_fence && (vbuf->flags & V4L2_BUF_FLAG_OUT_FENCE)) {
+		b->flags |= V4L2_BUF_FLAG_OUT_FENCE;
+		b->fence_fd = vb->out_fence_fd;
+	} else if (!(b->flags & V4L2_BUF_FLAG_REQUEST_FD)) {
+		b->fence_fd = -1;
+	}
+
+	if (vb->in_fence)
+		b->flags |= V4L2_BUF_FLAG_IN_FENCE;
+	else
+		b->flags &= ~V4L2_BUF_FLAG_IN_FENCE;
 
 	if (q->is_multiplanar) {
 		/*
@@ -819,6 +833,8 @@ int vb2_qbuf(struct vb2_queue *q, struct media_device *mdev,
 {
 	struct media_request *req = NULL;
 	struct vb2_buffer *vb;
+	struct vb2_v4l2_buffer *vbuf;
+	struct dma_fence *in_fence = NULL;
 	int ret;
 
 	if (vb2_fileio_is_active(q)) {
@@ -835,6 +851,37 @@ int vb2_qbuf(struct vb2_queue *q, struct media_device *mdev,
 	ret = vb2_queue_or_prepare_buf(q, mdev, vb, b, false, &req);
 	if (ret)
 		return ret;
+
+	vbuf = to_vb2_v4l2_buffer(vb);
+	if ((b->flags & V4L2_BUF_FLAG_IN_FENCE) && b->fence_fd >= 0) {
+		in_fence = sync_file_get_fence(b->fence_fd);
+		if (!in_fence) {
+			dprintk(q, 1, "failed to get in-fence from fd %d\n",
+				b->fence_fd);
+			if (req)
+				media_request_put(req);
+			return -EINVAL;
+		}
+		vb->in_fence = in_fence;
+	}
+
+	if (b->flags & V4L2_BUF_FLAG_OUT_FENCE) {
+		ret = vb2_setup_out_fence(q, vb);
+		if (ret) {
+			dprintk(q, 1, "failed to set up out-fence\n");
+			if (vb->in_fence) {
+				dma_fence_put(vb->in_fence);
+				vb->in_fence = NULL;
+			}
+			if (req)
+				media_request_put(req);
+			return ret;
+		}
+		vbuf->flags |= V4L2_BUF_FLAG_OUT_FENCE;
+	} else {
+		vbuf->flags &= ~V4L2_BUF_FLAG_OUT_FENCE;
+	}
+
 	ret = vb2_core_qbuf(q, vb, b, req);
 	if (req)
 		media_request_put(req);

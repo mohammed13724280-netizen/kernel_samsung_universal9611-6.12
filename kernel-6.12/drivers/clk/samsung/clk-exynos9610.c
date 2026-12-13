@@ -2269,8 +2269,12 @@ static int __init exynos9610_cmu_probe(struct platform_device *pdev)
 	struct clk *mscl;
 
 	if (dev->pm_domain) {
+		int ret;
+
 		pm_runtime_enable(dev);
-		pm_runtime_get_sync(dev);
+		ret = pm_runtime_get_sync(dev);
+		pr_info("exynos9610_cmu_probe: %pOF pm_runtime_get_sync=%d\n",
+			dev->of_node, ret);
 	}
 
 	mscl = devm_clk_get_optional_enabled(dev, "mscl");
@@ -2278,7 +2282,31 @@ static int __init exynos9610_cmu_probe(struct platform_device *pdev)
 		return PTR_ERR(mscl);
 
 	info = of_device_get_match_data(dev);
-	exynos_arm64_register_cmu(dev, dev->of_node, info);
+	if (info == &cam_cmu_info || info == &isp_cmu_info) {
+		struct clk_hw_onecell_data *clk_data;
+		struct clk *bus = devm_clk_get_enabled(dev, "bus");
+		unsigned int i;
+
+		if (IS_ERR(bus))
+			return PTR_ERR(bus);
+
+		clk_data = devm_kzalloc(dev, struct_size(clk_data, hws, info->nr_clk_ids),
+					GFP_KERNEL);
+		if (!clk_data)
+			return -ENOMEM;
+
+		clk_data->num = info->nr_clk_ids;
+		for (i = 0; i < info->nr_clk_ids; i++) {
+			char *name = devm_kasprintf(dev, GFP_KERNEL, "%s_clk_%u",
+					info == &cam_cmu_info ? "cam" : "isp", i);
+			clk_data->hws[i] = clk_hw_register_fixed_rate(dev,
+				name ?: "hwacg_clk", NULL, 0, 400000000);
+		}
+
+		return of_clk_add_hw_provider(dev->of_node, of_clk_hw_onecell_get, clk_data);
+	} else {
+		exynos_arm64_register_cmu(dev, dev->of_node, info);
+	}
 
 	return 0;
 }

@@ -8,6 +8,8 @@ menuconfig VIDEO_EXYNOS
 
 if VIDEO_EXYNOS
 source "drivers/media/platform/exynos/mfc/Kconfig"
+source "drivers/media/platform/exynos/camera-pp/Kconfig"
+source "drivers/media/platform/exynos/fimc-is2/Kconfig"
 
 config VIDEO_EXYNOS_SCALER
 	bool "Exynos Scaler (MSCL) Driver"
@@ -17,4 +19,19 @@ config VIDEO_EXYNOS_SCALER
 	select MEDIA_M2M1SHOT
 	help
 	  This is a v4l2/m2m1shot driver for Exynos Scaler (MSCL) device.
+
+config VIDEO_EXYNOS_SMFC
+	bool "Exynos Still MFC(H/W JPEG CODEC) Driver"
+	depends on VIDEO_EXYNOS
+	depends on HAS_DMA
+	select V4L2_MEM2MEM_DEV
+	select VIDEOBUF2_DMA_SG
+	help
+	  Still MFC(Multi Format Codec) V4L2 Driver for Exynos SoCs.
+	  The driver supports for mem2mem V4L2 device.
 endif
+
+config MEDIA_EXYNOS
+	bool
+	depends on VIDEO_EXYNOS
+	default y

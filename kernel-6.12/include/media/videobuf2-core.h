@@ -16,6 +16,7 @@
 #include <linux/mutex.h>
 #include <linux/poll.h>
 #include <linux/dma-buf.h>
+#include <linux/dma-fence.h>
 #include <linux/bitops.h>
 #include <media/media-request.h>
 #include <media/frame_vector.h>
@@ -290,6 +291,15 @@ struct vb2_buffer {
 	struct vb2_plane	planes[VB2_MAX_PLANES];
 	struct list_head	queued_entry;
 	struct list_head	done_entry;
+
+	struct dma_fence	*in_fence;
+	struct dma_fence_cb	fence_cb;
+	spinlock_t		fence_cb_lock;
+	struct timer_list	fence_timer;
+	struct work_struct	qbuf_work;
+	int			out_fence_fd;
+	struct dma_fence	*out_fence;
+	struct sync_file	*sync_file;
 #ifdef CONFIG_VIDEO_ADV_DEBUG
 	/*
 	 * Counters for how often these buffer-related ops are
@@ -657,6 +667,8 @@ struct vb2_queue {
 	struct list_head		done_list;
 	spinlock_t			done_lock;
 	wait_queue_head_t		done_wq;
+	u64				out_fence_context;
+	spinlock_t			out_fence_lock;
 
 	unsigned int			streaming:1;
 	unsigned int			start_streaming_called:1;
@@ -911,6 +923,7 @@ int vb2_core_remove_bufs(struct vb2_queue *q, unsigned int start, unsigned int c
  */
 int vb2_core_qbuf(struct vb2_queue *q, struct vb2_buffer *vb, void *pb,
 		  struct media_request *req);
+int vb2_setup_out_fence(struct vb2_queue *q, struct vb2_buffer *vb);
 
 /**
  * vb2_core_dqbuf() - Dequeue a buffer to the userspace

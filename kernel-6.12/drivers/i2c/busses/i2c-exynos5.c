@@ -162,7 +162,9 @@
 #define HSI2C_MASTER_ID(x)			((x & 0xff) << 24)
 #define MASTER_ID(x)				((x & 0x7) + 0x08)
 
-#define EXYNOS5_I2C_TIMEOUT (msecs_to_jiffies(100))
+#define HSI2C_USI_CON				0xC4
+
+#define EXYNOS5_I2C_TIMEOUT (msecs_to_jiffies(1000))
 
 enum i2c_type_exynos {
 	I2C_TYPE_EXYNOS5,
@@ -218,6 +220,7 @@ struct exynos5_i2c {
 struct exynos_hsi2c_variant {
 	unsigned int		fifo_depth;
 	enum i2c_type_exynos	hw;
+	bool			usi_v2;
 };
 
 static const struct exynos_hsi2c_variant exynos5250_hsi2c_data = {
@@ -240,6 +243,12 @@ static const struct exynos_hsi2c_variant exynosautov9_hsi2c_data = {
 	.hw		= I2C_TYPE_EXYNOSAUTOV9,
 };
 
+static const struct exynos_hsi2c_variant exynos9610_hsi2c_data = {
+	.fifo_depth	= 16,
+	.hw		= I2C_TYPE_EXYNOSAUTOV9,
+	.usi_v2		= true,
+};
+
 static const struct of_device_id exynos5_i2c_match[] = {
 	{
 		.compatible = "samsung,exynos5-hsi2c",
@@ -253,6 +262,9 @@ static const struct of_device_id exynos5_i2c_match[] = {
 	}, {
 		.compatible = "samsung,exynos7-hsi2c",
 		.data = &exynos7_hsi2c_data
+	}, {
+		.compatible = "samsung,exynos9610-hsi2c",
+		.data = &exynos9610_hsi2c_data
 	}, {
 		.compatible = "samsung,exynosautov9-hsi2c",
 		.data = &exynosautov9_hsi2c_data
@@ -415,7 +427,7 @@ static int exynos5_hsi2c_clock_setup(struct exynos5_i2c *i2c)
 	/* always set Fast Speed timings */
 	int ret = exynos5_i2c_set_timing(i2c, false);
 
-	if (ret < 0 || i2c->op_clock < I2C_MAX_FAST_MODE_PLUS_FREQ)
+	if (ret < 0 || i2c->op_clock <= I2C_MAX_FAST_MODE_PLUS_FREQ)
 		return ret;
 
 	return exynos5_i2c_set_timing(i2c, true);
@@ -438,7 +450,7 @@ static void exynos5_i2c_init(struct exynos5_i2c *i2c)
 					i2c->regs + HSI2C_CTL);
 	writel(HSI2C_TRAILING_COUNT, i2c->regs + HSI2C_TRAILIG_CTL);
 
-	if (i2c->op_clock >= I2C_MAX_FAST_MODE_PLUS_FREQ) {
+	if (i2c->op_clock > I2C_MAX_FAST_MODE_PLUS_FREQ) {
 		writel(HSI2C_MASTER_ID(MASTER_ID(i2c->adap.nr)),
 					i2c->regs + HSI2C_ADDR);
 		i2c_conf |= HSI2C_HS_MODE;
@@ -450,6 +462,9 @@ static void exynos5_i2c_init(struct exynos5_i2c *i2c)
 static void exynos5_i2c_reset(struct exynos5_i2c *i2c)
 {
 	u32 i2c_ctl;
+
+	if (i2c->variant && i2c->variant->usi_v2)
+		writel(0, i2c->regs + HSI2C_USI_CON);
 
 	/* Set and clear the bit for reset */
 	i2c_ctl = readl(i2c->regs + HSI2C_CTL);
@@ -719,7 +734,7 @@ static void exynos5_i2c_message_start(struct exynos5_i2c *i2c, int stop)
 
 	i2c_addr = HSI2C_SLV_ADDR_MAS(i2c->msg->addr);
 
-	if (i2c->op_clock >= I2C_MAX_FAST_MODE_PLUS_FREQ)
+	if (i2c->op_clock > I2C_MAX_FAST_MODE_PLUS_FREQ)
 		i2c_addr |= HSI2C_MASTER_ID(MASTER_ID(i2c->adap.nr));
 
 	writel(i2c_addr, i2c->regs + HSI2C_ADDR);
@@ -905,6 +920,10 @@ static int exynos5_i2c_probe(struct platform_device *pdev)
 	i2c->adap.dev.of_node = np;
 	i2c->adap.algo_data = i2c;
 	i2c->adap.dev.parent = &pdev->dev;
+	i2c->variant = of_device_get_match_data(&pdev->dev);
+
+	if (i2c->variant && i2c->variant->usi_v2)
+		writel(0, i2c->regs + HSI2C_USI_CON);
 
 	/* Clear pending interrupts from u-boot or misc causes */
 	exynos5_i2c_clr_pend_irq(i2c);
@@ -922,8 +941,6 @@ static int exynos5_i2c_probe(struct platform_device *pdev)
 		dev_err(&pdev->dev, "cannot request HS-I2C IRQ %d\n", i2c->irq);
 		goto err_clk;
 	}
-
-	i2c->variant = of_device_get_match_data(&pdev->dev);
 
 	ret = exynos5_hsi2c_clock_setup(i2c);
 	if (ret)
@@ -983,6 +1000,9 @@ static int exynos5_i2c_resume_noirq(struct device *dev)
 	ret = clk_prepare_enable(i2c->clk);
 	if (ret)
 		goto err_pclk;
+
+	if (i2c->variant && i2c->variant->usi_v2)
+		writel(0, i2c->regs + HSI2C_USI_CON);
 
 	ret = exynos5_hsi2c_clock_setup(i2c);
 	if (ret)

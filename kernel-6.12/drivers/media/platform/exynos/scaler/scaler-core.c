@@ -669,11 +669,9 @@ static int sc_v4l2_querycap(struct file *file, void *fh,
 	strncpy(cap->driver, MODULE_NAME, sizeof(cap->driver) - 1);
 	strncpy(cap->card, MODULE_NAME, sizeof(cap->card) - 1);
 
-	cap->capabilities = V4L2_CAP_STREAMING |
-		V4L2_CAP_VIDEO_CAPTURE_MPLANE | V4L2_CAP_VIDEO_OUTPUT_MPLANE;
-	cap->capabilities |= V4L2_CAP_DEVICE_CAPS;
 	cap->device_caps = V4L2_CAP_STREAMING |
 		V4L2_CAP_VIDEO_CAPTURE_MPLANE | V4L2_CAP_VIDEO_OUTPUT_MPLANE;
+	cap->capabilities = cap->device_caps | V4L2_CAP_DEVICE_CAPS;
 
 	return 0;
 }
@@ -1845,6 +1843,7 @@ static int queue_init(void *priv, struct vb2_queue *src_vq,
 	src_vq->drv_priv = ctx;
 	src_vq->buf_struct_size = sizeof(struct vb2_sc_buffer);
 	src_vq->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_COPY;
+	src_vq->dev = ctx->sc_dev->dev;
 
 	ret = vb2_queue_init(src_vq);
 	if (ret)
@@ -1858,6 +1857,7 @@ static int queue_init(void *priv, struct vb2_queue *src_vq,
 	dst_vq->drv_priv = ctx;
 	dst_vq->buf_struct_size = sizeof(struct vb2_sc_buffer);
 	dst_vq->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_COPY;
+	dst_vq->dev = ctx->sc_dev->dev;
 
 	return vb2_queue_init(dst_vq);
 }
@@ -2828,7 +2828,7 @@ static inline dma_addr_t sc_vb2_dma_addr(struct vb2_buffer *vb,
 {
 	struct sg_table *sgt = vb2_dma_sg_plane_desc(vb, plane);
 
-	return sgt ? sg_dma_address(sgt->sgl) : 0;
+	return sgt ? sg_dma_address(sgt->sgl) + vb->planes[plane].data_offset : 0;
 }
 
 static int sc_get_bufaddr(struct sc_dev *sc, struct vb2_buffer *vb2buf,
