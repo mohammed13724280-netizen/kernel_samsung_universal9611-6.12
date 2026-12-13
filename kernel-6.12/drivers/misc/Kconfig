@@ -649,5 +649,11 @@ source "drivers/misc/tzdev/Kconfig"
 source "drivers/misc/samsung/Kconfig"
 source "drivers/misc/mcu_ipc/Kconfig"
 source "drivers/misc/modem_v1/Kconfig"
+config RT_REGMAP
+	tristate "RT Regmap Module"
+	default n
+	help
+	  Say Y here to enable RT regmap support.
+
 source "drivers/misc/gnss_if/Kconfig"
 endmenu

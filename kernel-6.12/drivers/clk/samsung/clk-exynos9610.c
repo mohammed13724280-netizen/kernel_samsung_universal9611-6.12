@@ -1403,8 +1403,9 @@ static const struct samsung_mux_clock dispaud_mux_clks[] __initconst = {
 };
 
 static const struct samsung_div_clock dispaud_div_clks[] __initconst = {
-	DIV(CLK_DOUT_AUD_AUDIF, "dout_aud_audif", "mout_aud_pll",
-	    CLK_CON_DIV_DIV_CLK_AUD_AUDIF, 0, 9),
+	DIV_F(CLK_DOUT_AUD_AUDIF, "dout_aud_audif", "mout_aud_pll",
+	      CLK_CON_DIV_DIV_CLK_AUD_AUDIF, 0, 9, 0,
+	      CLK_DIVIDER_ROUND_CLOSEST),
 	DIV(CLK_DOUT_AUD_BUS, "dout_aud_bus", "mout_aud_pll",
 	    CLK_CON_DIV_DIV_CLK_AUD_BUS, 0, 3),
 	DIV(CLK_DOUT_AUD_CPU, "dout_aud_cpu", "mout_aud_pll",
@@ -1413,18 +1414,22 @@ static const struct samsung_div_clock dispaud_div_clks[] __initconst = {
 	    CLK_CON_DIV_DIV_CLK_AUD_CPU_ACLK, 0, 3),
 	DIV(CLK_DOUT_AUD_CPU_PCLKDBG, "dout_aud_cpu_pclkdbg",
 	    "mout_aud_cpu_hch", CLK_CON_DIV_DIV_CLK_AUD_CPU_PCLKDBG, 0, 3),
-	DIV(CLK_DOUT_AUD_DSIF, "dout_aud_dsif", "dout_aud_audif",
-	    CLK_CON_DIV_DIV_CLK_AUD_DSIF, 0, 9),
+	DIV_F(CLK_DOUT_AUD_DSIF, "dout_aud_dsif", "dout_aud_audif",
+	      CLK_CON_DIV_DIV_CLK_AUD_DSIF, 0, 9, 0,
+	      CLK_DIVIDER_ROUND_CLOSEST),
 	DIV(CLK_DOUT_AUD_FM_SPDY, "dout_aud_fm_spdy", "oscclk",
 	    CLK_CON_DIV_DIV_CLK_AUD_FM_SPDY, 0, 1),
 	DIV(CLK_DOUT_AUD_FM, "dout_aud_fm", "mout_aud_fm",
 	    CLK_CON_DIV_DIV_CLK_AUD_FM, 0, 10),
-	DIV(CLK_DOUT_AUD_UAIF0, "dout_aud_uaif0", "dout_aud_audif",
-	    CLK_CON_DIV_DIV_CLK_AUD_UAIF0, 0, 9),
-	DIV(CLK_DOUT_AUD_UAIF1, "dout_aud_uaif1", "dout_aud_audif",
-	    CLK_CON_DIV_DIV_CLK_AUD_UAIF1, 0, 9),
-	DIV(CLK_DOUT_AUD_UAIF2, "dout_aud_uaif2", "dout_aud_audif",
-	    CLK_CON_DIV_DIV_CLK_AUD_UAIF2, 0, 9),
+	DIV_F(CLK_DOUT_AUD_UAIF0, "dout_aud_uaif0", "dout_aud_audif",
+	      CLK_CON_DIV_DIV_CLK_AUD_UAIF0, 0, 9, 0,
+	      CLK_DIVIDER_ROUND_CLOSEST),
+	DIV_F(CLK_DOUT_AUD_UAIF1, "dout_aud_uaif1", "dout_aud_audif",
+	      CLK_CON_DIV_DIV_CLK_AUD_UAIF1, 0, 9, 0,
+	      CLK_DIVIDER_ROUND_CLOSEST),
+	DIV_F(CLK_DOUT_AUD_UAIF2, "dout_aud_uaif2", "dout_aud_audif",
+	      CLK_CON_DIV_DIV_CLK_AUD_UAIF2, 0, 9, 0,
+	      CLK_DIVIDER_ROUND_CLOSEST),
 	DIV(CLK_DOUT_DISPAUD_BUSP, "dout_dispaud_busp",
 	    "mout_dispaud_disp_user", CLK_CON_DIV_DIV_CLK_DISPAUD_BUSP, 0, 3),
 };
@@ -1443,18 +1448,18 @@ static const struct samsung_gate_clock dispaud_gate_clks[] __initconst = {
 	     "mout_aud_uaif2", CLK_CON_GAT_CLK_BLK_DISPAUD_BCLK_UAIF2,
 	     21, 0, 0),
 	GATE(CLK_GOUT_ABOX_ACLK, "gout_abox_aclk", "mout_aud_bus",
-	     CLK_CON_GAT_GOUT_DISPAUD_ABOX_ACLK, 21, 0, 0),
+	     CLK_CON_GAT_GOUT_DISPAUD_ABOX_ACLK, 21, CLK_IGNORE_UNUSED, 0),
 	GATE(CLK_GOUT_ABOX_BCLK_DSIF, "gout_abox_bclk_dsif", "dout_aud_dsif",
 	     CLK_CON_GAT_GOUT_DISPAUD_ABOX_BCLK_DSIF, 21, 0, 0),
 	GATE(CLK_GOUT_ABOX_BCLK_SPDY, "gout_abox_bclk_spdy", "dout_aud_fm",
 	     CLK_CON_GAT_GOUT_DISPAUD_ABOX_BCLK_SPDY, 21, 0, 0),
 	GATE(CLK_GOUT_ABOX_CCLK_ASB, "gout_abox_cclk_asb", "dout_aud_cpu_aclk",
-	     CLK_CON_GAT_GOUT_DISPAUD_ABOX_CCLK_ASB, 21, 0, 0),
+	     CLK_CON_GAT_GOUT_DISPAUD_ABOX_CCLK_ASB, 21, CLK_IGNORE_UNUSED, 0),
 	GATE(CLK_GOUT_ABOX_CCLK_CA7, "gout_abox_cclk_ca7", "mout_aud_cpu_hch",
 	     CLK_CON_GAT_GOUT_DISPAUD_ABOX_CCLK_CA7, 21, 0, 0),
 	GATE(CLK_GOUT_ABOX_CCLK_DBG, "gout_abox_cclk_dbg",
 	     "dout_aud_cpu_pclkdbg", CLK_CON_GAT_GOUT_DISPAUD_ABOX_CCLK_DBG,
-	     21, 0, 0),
+	     21, CLK_IGNORE_UNUSED, 0),
 	GATE(CLK_GOUT_ABOX_OSC_SPDY, "gout_abox_osc_spdy", "mout_aud_fm",
 	     CLK_CON_GAT_GOUT_DISPAUD_ABOX_OSC_SPDY, 21, 0, 0),
 	GATE(CLK_GOUT_DPU_ACLK_DECON, "gout_dpu_aclk_decon",
@@ -1470,7 +1475,8 @@ static const struct samsung_gate_clock dispaud_gate_clks[] __initconst = {
 	     "mout_aud_bus", CLK_CON_GAT_GOUT_DISPAUD_GPIO_PCLK, 21,
 	     CLK_IGNORE_UNUSED, 0),
 	GATE(CLK_GOUT_DISPAUD_SMMU_ABOX_CLK, "gout_dispaud_smmu_abox_clk",
-	     "mout_aud_bus", CLK_CON_GAT_GOUT_DISPAUD_SMMU_ABOX_CLK, 21, 0, 0),
+	     "mout_aud_bus", CLK_CON_GAT_GOUT_DISPAUD_SMMU_ABOX_CLK, 21,
+	     CLK_IGNORE_UNUSED, 0),
 	GATE(CLK_GOUT_DISPAUD_SMMU_DPU_CLK, "gout_dispaud_smmu_dpu_clk",
 	     "mout_dispaud_disp_user", CLK_CON_GAT_GOUT_DISPAUD_SMMU_DPU_CLK,
 	     21, 0, 0),
@@ -1478,7 +1484,8 @@ static const struct samsung_gate_clock dispaud_gate_clks[] __initconst = {
 	     "dout_dispaud_busp", CLK_CON_GAT_GOUT_DISPAUD_SYSREG_PCLK, 21,
 	     CLK_IGNORE_UNUSED, 0),
 	GATE(CLK_GOUT_DISPAUD_WDT_AUD_PCLK, "gout_dispaud_wdt_aud_pclk",
-	     "mout_aud_bus", CLK_CON_GAT_GOUT_DISPAUD_WDT_AUD_PCLK, 21, 0, 0),
+	     "mout_aud_bus", CLK_CON_GAT_GOUT_DISPAUD_WDT_AUD_PCLK, 21,
+	     CLK_IGNORE_UNUSED, 0),
 };
 
 static const struct samsung_cmu_info dispaud_cmu_info __initconst = {
@@ -2267,19 +2274,21 @@ static int __init exynos9610_cmu_probe(struct platform_device *pdev)
 	const struct samsung_cmu_info *info;
 	struct device *dev = &pdev->dev;
 	struct clk *mscl;
+	int ret = 0;
 
 	if (dev->pm_domain) {
-		int ret;
-
 		pm_runtime_enable(dev);
 		ret = pm_runtime_get_sync(dev);
 		pr_info("exynos9610_cmu_probe: %pOF pm_runtime_get_sync=%d\n",
 			dev->of_node, ret);
+		ret = 0;
 	}
 
 	mscl = devm_clk_get_optional_enabled(dev, "mscl");
-	if (IS_ERR(mscl))
-		return PTR_ERR(mscl);
+	if (IS_ERR(mscl)) {
+		ret = PTR_ERR(mscl);
+		goto out_pm_put;
+	}
 
 	info = of_device_get_match_data(dev);
 	if (info == &cam_cmu_info || info == &isp_cmu_info) {
@@ -2287,13 +2296,17 @@ static int __init exynos9610_cmu_probe(struct platform_device *pdev)
 		struct clk *bus = devm_clk_get_enabled(dev, "bus");
 		unsigned int i;
 
-		if (IS_ERR(bus))
-			return PTR_ERR(bus);
+		if (IS_ERR(bus)) {
+			ret = PTR_ERR(bus);
+			goto out_pm_put;
+		}
 
 		clk_data = devm_kzalloc(dev, struct_size(clk_data, hws, info->nr_clk_ids),
 					GFP_KERNEL);
-		if (!clk_data)
-			return -ENOMEM;
+		if (!clk_data) {
+			ret = -ENOMEM;
+			goto out_pm_put;
+		}
 
 		clk_data->num = info->nr_clk_ids;
 		for (i = 0; i < info->nr_clk_ids; i++) {
@@ -2303,12 +2316,16 @@ static int __init exynos9610_cmu_probe(struct platform_device *pdev)
 				name ?: "hwacg_clk", NULL, 0, 400000000);
 		}
 
-		return of_clk_add_hw_provider(dev->of_node, of_clk_hw_onecell_get, clk_data);
+		ret = of_clk_add_hw_provider(dev->of_node, of_clk_hw_onecell_get, clk_data);
 	} else {
 		exynos_arm64_register_cmu(dev, dev->of_node, info);
 	}
 
-	return 0;
+out_pm_put:
+	if (dev->pm_domain)
+		pm_runtime_put(dev);
+
+	return ret;
 }
 
 static const struct of_device_id exynos9610_cmu_of_match[] = {

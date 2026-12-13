@@ -106,6 +106,20 @@
 						regulator-max-microvolt = <2800000>;
 						regulator-ramp-delay = <12000>;
 					};
+
+					l40_reg: LDO40 {
+						regulator-name = "vdd_ldo40";
+						regulator-min-microvolt = <3300000>;
+						regulator-max-microvolt = <3300000>;
+						regulator-always-on;
+					};
+
+					l42_reg: LDO42 {
+						regulator-name = "vdd_ldo42";
+						regulator-min-microvolt = <1800000>;
+						regulator-max-microvolt = <1800000>;
+						regulator-always-on;
+					};
 				};
 			};
 
@@ -628,6 +642,18 @@
 			samsung,pin-pud = <0>;
 			samsung,pin-drv = <3>;
 		};
+
+		xclkout0: xclkout0-pins {
+			samsung,pins = "gpq0-1";
+			samsung,pin-function = <2>;
+			samsung,pin-pud = <0>;
+		};
+
+		codec_irq: codec-irq-pins {
+			samsung,pins = "gpa1-2";
+			samsung,pin-function = <0xf>;
+			samsung,pin-pud = <0>;
+		};
 	};
 
 	pinctrl_cmgp: pinctrl@11c20000 {
@@ -763,6 +789,13 @@
 			gpio-controller;
 			#gpio-cells = <2>;
 		};
+
+		hsi2c3_bus: hsi2c3-bus-pins {
+			samsung,pins = "gpm2-0", "gpm3-0";
+			samsung,pin-function = <3>;
+			samsung,pin-pud = <0>;
+			samsung,pin-drv = <0>;
+		};
 	};
 
 	pinctrl_dispaud: pinctrl@14a60000 {
@@ -782,6 +815,42 @@
 		gpb2-gpio-bank {
 			gpio-controller;
 			#gpio-cells = <2>;
+		};
+
+		aud_i2s0_bus: aud-i2s0-bus-pins {
+			samsung,pins = "gpb0-1", "gpb0-2", "gpb0-3", "gpb0-4";
+			samsung,pin-function = <2>;
+			samsung,pin-pud = <1>;
+		};
+
+		aud_i2s0_idle: aud-i2s0-idle-pins {
+			samsung,pins = "gpb0-1", "gpb0-2", "gpb0-3", "gpb0-4";
+			samsung,pin-function = <0>;
+			samsung,pin-pud = <1>;
+		};
+
+		aud_i2s1_bus: aud-i2s1-bus-pins {
+			samsung,pins = "gpb1-0", "gpb1-1", "gpb1-2", "gpb1-3";
+			samsung,pin-function = <2>;
+			samsung,pin-pud = <1>;
+		};
+
+		aud_i2s1_idle: aud-i2s1-idle-pins {
+			samsung,pins = "gpb1-0", "gpb1-1", "gpb1-2", "gpb1-3";
+			samsung,pin-function = <0>;
+			samsung,pin-pud = <1>;
+		};
+
+		aud_i2s2_bus: aud-i2s2-bus-pins {
+			samsung,pins = "gpb2-0", "gpb2-1", "gpb2-2", "gpb2-3";
+			samsung,pin-function = <2>;
+			samsung,pin-pud = <1>;
+		};
+
+		aud_i2s2_idle: aud-i2s2-idle-pins {
+			samsung,pins = "gpb2-0", "gpb2-1", "gpb2-2", "gpb2-3";
+			samsung,pin-function = <0>;
+			samsung,pin-pud = <1>;
 		};
 	};
 
@@ -1183,6 +1252,20 @@
 		status = "disabled";
 	};
 
+	hsi2c_3: hsi2c@11d10000 {
+		compatible = "samsung,exynos9610-hsi2c";
+		reg = <0x0 0x11d10000 0x1000>;
+		interrupts = <GIC_SPI 273 IRQ_TYPE_LEVEL_HIGH>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&hsi2c3_bus>;
+		clocks = <&cmu_cmgp CLK_GOUT_CMGP_I2C00_IPCLK>,
+			 <&cmu_cmgp CLK_GOUT_CMGP_I2C00_PCLK>;
+		clock-names = "hsi2c", "hsi2c_pclk";
+		status = "disabled";
+	};
+
 	hsi2c_12: hsi2c@138A0000 {
 		compatible = "samsung,exynos9610-hsi2c";
 		reg = <0x0 0x138A0000 0x1000>;
@@ -1334,6 +1417,15 @@
 		reg = <0x0 0x14820000 0x9000>;
 		interrupts = <GIC_SPI 218 IRQ_TYPE_LEVEL_HIGH>;
 		clocks = <&sysmmu_dpu_clk>;
+		clock-names = "sysmmu";
+		#iommu-cells = <0>;
+	};
+
+	sysmmu_abox: iommu@14920000 {
+		compatible = "samsung,exynos-sysmmu";
+		reg = <0x0 0x14920000 0x9000>;
+		interrupts = <GIC_SPI 216 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&cmu_dispaud CLK_GOUT_DISPAUD_SMMU_ABOX_CLK>;
 		clock-names = "sysmmu";
 		#iommu-cells = <0>;
 	};
@@ -1678,6 +1770,284 @@
 		clock-names = "decon";
 		iommus = <&sysmmu_dpu>;
 		status = "disabled";
+	};
+
+	abox_gic: abox_gic@14af0000 {
+		compatible = "samsung,abox_gic";
+		reg = <0x0 0x14af1000 0x1000>, <0x0 0x14af2000 0x1004>;
+		reg-names = "gicd", "gicc";
+		interrupts = <GIC_SPI 198 IRQ_TYPE_EDGE_RISING>;
+		status = "disabled";
+	};
+
+	abox: abox@14a50000 {
+		compatible = "samsung,abox";
+		reg = <0x0 0x14a50000 0x10000>,
+		      <0x0 0x14810000 0x3000>,
+		      <0x0 0x14b00000 0x35000>;
+		reg-names = "sfr", "sysreg", "sram";
+		#address-cells = <2>;
+		#size-cells = <1>;
+		ranges;
+		quirks = "try to asrc off", "off on suspend", "scsc bt";
+		#sound-dai-cells = <1>;
+		ipc_tx_offset = <0x22000>;
+		ipc_rx_offset = <0x22300>;
+		ipc_tx_ack_offset = <0x222FC>;
+		ipc_rx_ack_offset = <0x225FC>;
+		abox_gic = <&abox_gic>;
+		clocks = <&cmu_dispaud CLK_FOUT_AUD_PLL>,
+			 <&cmu_dispaud CLK_GOUT_ABOX_CCLK_CA7>,
+			 <&cmu_dispaud CLK_DOUT_AUD_AUDIF>,
+			 <&cmu_dispaud CLK_DOUT_AUD_BUS>;
+		clock-names = "pll", "cpu", "audif", "bus";
+		uaif_max_div = <512>;
+		iommus = <&sysmmu_abox>;
+		pm_qos_int = <0 0 0 0 0>;
+		pm_qos_aud = <1180000 800000 590000 394000 0>;
+		samsung,abox-bootargs = "init=ab0x vss=1";
+		samsung,abox-bootargs-offset = <0x22E00>;
+		status = "disabled";
+
+		abox_rdma_0: abox_rdma@14a51000 {
+			compatible = "samsung,abox-rdma";
+			reg = <0x0 0x14a51000 0x100>;
+			id = <0>;
+			type = "normal";
+			buffer_type = "dma";
+		};
+
+		abox_rdma_1: abox_rdma@14a51100 {
+			compatible = "samsung,abox-rdma";
+			reg = <0x0 0x14a51100 0x100>;
+			id = <1>;
+			type = "normal";
+			buffer_type = "dma";
+		};
+
+		abox_rdma_2: abox_rdma@14a51200 {
+			compatible = "samsung,abox-rdma";
+			reg = <0x0 0x14a51200 0x100>;
+			id = <2>;
+			type = "normal";
+			buffer_type = "dma";
+		};
+
+		abox_rdma_3: abox_rdma@14a51300 {
+			compatible = "samsung,abox-rdma";
+			reg = <0x0 0x14a51300 0x100>;
+			id = <3>;
+			type = "sync";
+			buffer_type = "dma";
+		};
+
+		abox_rdma_4: abox_rdma@14a51400 {
+			compatible = "samsung,abox-rdma";
+			reg = <0x0 0x14a51400 0x100>;
+			id = <4>;
+			type = "call";
+			buffer_type = "dma";
+		};
+
+		abox_rdma_5: abox_rdma@14a51500 {
+			compatible = "samsung,abox-rdma";
+			reg = <0x0 0x14a51500 0x100>, <0x0 0x14b22600 0x70>;
+			id = <5>;
+			type = "compress";
+			buffer_type = "dma";
+		};
+
+		abox_rdma_6: abox_rdma@14a51600 {
+			compatible = "samsung,abox-rdma";
+			reg = <0x0 0x14a51600 0x100>;
+			id = <6>;
+			type = "normal";
+			scsc_bt;
+			buffer_type = "dma";
+		};
+
+		abox_rdma_7: abox_rdma@14a51700 {
+			compatible = "samsung,abox-rdma";
+			reg = <0x0 0x14a51700 0x100>;
+			id = <7>;
+			type = "realtime";
+			buffer_type = "dma";
+		};
+
+		abox_wdma_0: abox_wdma@14a52000 {
+			compatible = "samsung,abox-wdma";
+			reg = <0x0 0x14a52000 0x100>;
+			id = <0>;
+			type = "normal";
+			scsc_bt;
+			buffer_type = "dma";
+		};
+
+		abox_wdma_1: abox_wdma@14a52100 {
+			compatible = "samsung,abox-wdma";
+			reg = <0x0 0x14a52100 0x100>;
+			id = <1>;
+			type = "normal";
+			buffer_type = "dma";
+		};
+
+		abox_wdma_2: abox_wdma@14a52200 {
+			compatible = "samsung,abox-wdma";
+			reg = <0x0 0x14a52200 0x100>;
+			id = <2>;
+			type = "call";
+			buffer_type = "dma";
+		};
+
+		abox_wdma_3: abox_wdma@14a52300 {
+			compatible = "samsung,abox-wdma";
+			reg = <0x0 0x14a52300 0x100>;
+			id = <3>;
+			type = "realtime";
+			buffer_type = "dma";
+		};
+
+		abox_wdma_4: abox_wdma@14a52400 {
+			compatible = "samsung,abox-wdma";
+			reg = <0x0 0x14a52400 0x100>;
+			id = <4>;
+			type = "normal";
+			buffer_type = "dma";
+		};
+
+		abox_uaif_0: abox_uaif@14a50500 {
+			compatible = "samsung,abox-uaif";
+			reg = <0x0 0x14a50500 0x10>;
+			id = <0>;
+			clocks = <&cmu_dispaud CLK_DOUT_AUD_UAIF0>,
+				 <&cmu_dispaud CLK_GOUT_ABOX_BCLK_UAIF0>;
+			clock-names = "bclk", "bclk_gate";
+			pinctrl-names = "default", "sleep";
+			pinctrl-0 = <&aud_i2s0_bus>;
+			pinctrl-1 = <&aud_i2s0_idle>;
+			#sound-dai-cells = <0>;
+		};
+
+		abox_uaif_1: abox_uaif@14a50510 {
+			compatible = "samsung,abox-uaif";
+			reg = <0x0 0x14a50510 0x10>;
+			id = <1>;
+			clocks = <&cmu_dispaud CLK_DOUT_AUD_UAIF1>,
+				 <&cmu_dispaud CLK_GOUT_ABOX_BCLK_UAIF1>;
+			clock-names = "bclk", "bclk_gate";
+			pinctrl-names = "default", "sleep";
+			pinctrl-0 = <&aud_i2s1_bus>;
+			pinctrl-1 = <&aud_i2s1_idle>;
+			#sound-dai-cells = <0>;
+		};
+
+		abox_uaif_2: abox_uaif@14a50520 {
+			compatible = "samsung,abox-uaif";
+			reg = <0x0 0x14a50520 0x10>;
+			id = <2>;
+			clocks = <&cmu_dispaud CLK_DOUT_AUD_UAIF2>,
+				 <&cmu_dispaud CLK_GOUT_ABOX_BCLK_UAIF2>;
+			clock-names = "bclk", "bclk_gate";
+			pinctrl-names = "default", "sleep";
+			pinctrl-0 = <&aud_i2s2_bus>;
+			pinctrl-1 = <&aud_i2s2_idle>;
+			#sound-dai-cells = <0>;
+		};
+
+		abox_uaif_4: abox_uaif@14a50540 {
+			compatible = "samsung,abox-uaif";
+			reg = <0x0 0x14a50540 0x10>;
+			id = <4>;
+			clocks = <&cmu_dispaud CLK_DOUT_AUD_UAIF0>,
+				 <&cmu_dispaud CLK_GOUT_ABOX_BCLK_UAIF0>;
+			clock-names = "bclk", "bclk_gate";
+			#sound-dai-cells = <0>;
+		};
+
+		abox_dsif: abox_dsif@14a50550 {
+			compatible = "samsung,abox-dsif";
+			reg = <0x0 0x14a50550 0x10>;
+			id = <5>;
+			clocks = <&cmu_dispaud CLK_DOUT_AUD_DSIF>,
+				 <&cmu_dispaud CLK_GOUT_ABOX_BCLK_DSIF>;
+			clock-names = "bclk", "bclk_gate";
+			#sound-dai-cells = <0>;
+		};
+
+		abox_spdy: abox_spdy@14a50560 {
+			compatible = "samsung,abox-spdy";
+			reg = <0x0 0x14a50560 0x10>;
+			id = <6>;
+			clocks = <&cmu_dispaud CLK_DOUT_AUD_FM>,
+				 <&cmu_dispaud CLK_GOUT_ABOX_BCLK_SPDY>;
+			clock-names = "bclk", "bclk_gate";
+			#sound-dai-cells = <0>;
+		};
+
+		abox_effect: abox_effect@14b2c000 {
+			compatible = "samsung,abox-effect";
+			reg = <0x0 0x14b2c000 0x1000>;
+			reg-names = "reg";
+			abox = <&abox>;
+		};
+
+		abox_debug: abox_debug@0 {
+			compatible = "samsung,abox-debug";
+			reg = <0x0 0x0 0x0>;
+		};
+
+		abox_vss: abox_vss@0 {
+			compatible = "samsung,abox-vss";
+			magic_offset = <0x600000>;
+			reg = <0x0 0x0 0x0>;
+		};
+
+		abox_synchronized_ipc: abox_synchronized_ipc@0 {
+			compatible = "samsung,abox-synchronized-ipc";
+			#sound-dai-cells = <1>;
+			abox = <&abox>;
+		};
+
+		abox_bt: abox_bt@0 {
+			compatible = "samsung,abox-bt";
+			reg = <0x0 0x0 0x0>, <0x0 0x119d0000 0x1000>;
+			reg-names = "sfr", "mailbox";
+		};
+
+		ext_bin_0: ext_bin@0 {
+			status = "okay";
+			samsung,name = "rtdsp.bin";
+			samsung,area = <1>;
+			samsung,offset = <0x502000>;
+		};
+
+		ext_bin_1: ext_bin@1 {
+			status = "okay";
+			samsung,name = "AP_AUDIO_SLSI.bin";
+			samsung,area = <1>;
+			samsung,offset = <0x7F0000>;
+		};
+
+		ext_bin_2: ext_bin@2 {
+			status = "okay";
+			samsung,name = "APBargeIn_AUDIO_SLSI.bin";
+			samsung,area = <1>;
+			samsung,offset = <0x7EC000>;
+		};
+
+		ext_bin_4: ext_bin@4 {
+			status = "okay";
+			samsung,name = "rtdsp_param.bin";
+			samsung,area = <1>;
+			samsung,offset = <0x582000>;
+		};
+
+		ext_bin_5: ext_bin@5 {
+			status = "okay";
+			samsung,name = "APBiBF_AUDIO_SLSI.bin";
+			samsung,area = <1>;
+			samsung,offset = <0x7EF000>;
+		};
 	};
 
 	gpu_clk: clock-controller@11430000 {

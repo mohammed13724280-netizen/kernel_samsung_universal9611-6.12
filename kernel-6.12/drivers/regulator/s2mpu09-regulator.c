@@ -160,6 +160,8 @@ static const struct s2mpu09_rail_info {
 	{ "LDO12", 0x45,  700000, 12500,  850000, false },
 	{ "LDO13", 0x46,  700000, 25000, 1800000, false },
 	{ "LDO14", 0x47, 1800000, 25000, 3000000, false },
+	{ "LDO40", 0x61, 1800000, 25000, 3300000, false },
+	{ "LDO42", 0x63,  700000, 25000, 1800000, false },
 };
 
 static const struct s2mpu09_rail_info *s2mpu09_rail_match(const char *name)

@@ -148,4 +148,16 @@ config SND_SOC_SAMSUNG_MIDAS_WM1811
 	help
 	  Say Y if you want to add support for SoC audio on the Midas boards.
 
+config SND_SOC_SAMSUNG_VOGUE_RT5665
+	tristate "Audio support for RT5665 on VOGUE"
+	select SND_SOC_RT5665
+	select SND_SOC_RT5510
+
+config SND_SOC_SAMSUNG_AUDIO
+	tristate "Audio support for Samsung Projects"
+	help
+	  Say Y here to enable audio support for Samsung Audio.
+
+source "sound/soc/samsung/abox/Kconfig"
+
 endif #SND_SOC_SAMSUNG
