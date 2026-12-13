@@ -961,6 +961,12 @@ config LEDS_ACER_A500
 
 source "drivers/leds/blink/Kconfig"
 
+config LEDS_SM5713
+	tristate "Silicon Mitus SM5713 Flash LED support"
+	depends on LEDS_CLASS && CHARGER_SM5713
+	help
+	  This option enables support for the SM5713 Flash/Torch LED driver.
+
 comment "Flash and Torch LED drivers"
 source "drivers/leds/flash/Kconfig"
 

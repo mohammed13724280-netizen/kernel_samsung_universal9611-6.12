@@ -38,8 +38,9 @@
 #if defined(CONFIG_LEDS_S2MU005_FLASH)
 #include <linux/leds-s2mu005.h>
 #endif
-#if defined(CONFIG_LEDS_SM5713)
+#if IS_ENABLED(CONFIG_LEDS_SM5713)
 #include <linux/mfd/sm5713.h>
+extern int32_t fimc_is_sm5713_fled_mode_ctrl(u8 fled_index, int state);
 #endif
 
 extern int fimc_is_create_sysfs(struct fimc_is_core *core);
@@ -1169,8 +1170,8 @@ int fimc_is_vender_set_torch(u32 aeflashMode, u32 frontFlashMode)
 	case AA_FLASHMODE_ON_ALWAYS: /*TORCH(MOVIE) mode*/
 #if defined(CONFIG_LEDS_S2MU005_FLASH)
 		s2mu005_led_mode_ctrl(S2MU005_FLED_MODE_MOVIE);
-#elif defined(CONFIG_LEDS_SM5713)
-		sm5713_fled_mode_ctrl(SM5713_FLED_INDEX_1, SM5713_FLED_MODE_TORCH_FLASH);
+#elif IS_ENABLED(CONFIG_LEDS_SM5713)
+		fimc_is_sm5713_fled_mode_ctrl(SM5713_FLED_INDEX_1, SM5713_FLED_MODE_TORCH_FLASH);
 #endif
 		break;
 	case AA_FLASHMODE_START: /*Pre flash mode*/
@@ -1178,20 +1179,20 @@ int fimc_is_vender_set_torch(u32 aeflashMode, u32 frontFlashMode)
 #if defined(CONFIG_LEDS_S2MU005_FLASH) && defined(CONFIG_LEDS_SUPPORT_FRONT_FLASH)
 		if(frontFlashMode == CAM2_FLASH_MODE_LCD)
 			s2mu005_led_mode_ctrl(S2MU005_FLED_MODE_FLASH);
-#elif defined(CONFIG_LEDS_SM5713)
-		sm5713_fled_mode_ctrl(SM5713_FLED_INDEX_1, SM5713_FLED_MODE_TORCH_FLASH);
+#elif IS_ENABLED(CONFIG_LEDS_SM5713)
+		fimc_is_sm5713_fled_mode_ctrl(SM5713_FLED_INDEX_1, SM5713_FLED_MODE_TORCH_FLASH);
 #endif
 		break;
 	case AA_FLASHMODE_CAPTURE: /*Main flash mode*/
-#if defined(CONFIG_LEDS_SM5713)
-		sm5713_fled_mode_ctrl(SM5713_FLED_INDEX_1, SM5713_FLED_MODE_MAIN_FLASH);
+#if IS_ENABLED(CONFIG_LEDS_SM5713)
+		fimc_is_sm5713_fled_mode_ctrl(SM5713_FLED_INDEX_1, SM5713_FLED_MODE_MAIN_FLASH);
 #endif
 		break;
 	case AA_FLASHMODE_OFF: /*OFF mode*/
 #if defined(CONFIG_LEDS_S2MU005_FLASH)
 		s2mu005_led_mode_ctrl(S2MU005_FLED_MODE_OFF);
-#elif defined(CONFIG_LEDS_SM5713)
-		sm5713_fled_mode_ctrl(SM5713_FLED_INDEX_1, SM5713_FLED_MODE_OFF);
+#elif IS_ENABLED(CONFIG_LEDS_SM5713)
+		fimc_is_sm5713_fled_mode_ctrl(SM5713_FLED_INDEX_1, SM5713_FLED_MODE_OFF);
 #endif
 		break;
 	default:
@@ -1213,17 +1214,18 @@ int fimc_is_vender_set_torch(u32 aeflashMode)
 		s2mpb02_set_torch_current(true);
 #elif defined(CONFIG_LEDS_S2MU005_FLASH)
 		s2mu005_led_mode_ctrl(S2MU005_FLED_MODE_MOVIE);
-/*
-#elif defined(CONFIG_LEDS_SM5713)
-		sm5713_fled_mode_ctrl(SM5713_FLED_INDEX_1, SM5713_FLED_MODE_TORCH_FLASH);
-*/
+#elif IS_ENABLED(CONFIG_LEDS_SM5713)
+		fimc_is_sm5713_fled_mode_ctrl(SM5713_FLED_INDEX_1, SM5713_FLED_MODE_TORCH_FLASH);
 #endif
 		break;
 	case AA_FLASHMODE_START: /*Pre flash mode*/
+	case AA_FLASHMODE_ON: /* Flash on / Torch */
 #ifdef CONFIG_LEDS_LM3560
 		lm3560_reg_update_export(0xE0, 0xFF, 0xEF);
 #elif defined(CONFIG_LEDS_SKY81296)
 		sky81296_torch_ctrl(1);
+#elif IS_ENABLED(CONFIG_LEDS_SM5713)
+		fimc_is_sm5713_fled_mode_ctrl(SM5713_FLED_INDEX_1, SM5713_FLED_MODE_TORCH_FLASH);
 #endif
 #if defined(CONFIG_TORCH_CURRENT_CHANGE_SUPPORT) && defined(CONFIG_LEDS_S2MPB02)
 		s2mpb02_set_torch_current(false);
@@ -1236,10 +1238,8 @@ int fimc_is_vender_set_torch(u32 aeflashMode)
 		sky81296_torch_ctrl(0);
 #elif defined(CONFIG_LEDS_S2MU005_FLASH)
 		s2mu005_led_mode_ctrl(S2MU005_FLED_MODE_OFF);
-/*
-#elif defined(CONFIG_LEDS_SM5713)
-		sm5713_fled_mode_ctrl(SM5713_FLED_INDEX_1, SM5713_FLED_MODE_OFF);
-*/
+#elif IS_ENABLED(CONFIG_LEDS_SM5713)
+		fimc_is_sm5713_fled_mode_ctrl(SM5713_FLED_INDEX_1, SM5713_FLED_MODE_OFF);
 #endif
 		break;
 	default:

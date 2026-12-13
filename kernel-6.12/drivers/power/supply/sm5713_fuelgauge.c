@@ -6,6 +6,10 @@
 #include <linux/module.h>
 #include <linux/power_supply.h>
 #include <linux/regmap.h>
+#include <linux/sysfs.h>
+
+extern int sm5713_chg_set_charging_enabled(bool enable);
+extern bool sm5713_chg_get_charging_enabled(void);
 
 #define SM5713_FG_DEVICE_ID	0x00
 #define SM5713_FG_SOC		0x05
@@ -318,6 +322,42 @@ static const struct power_supply_desc sm5713_fg_desc = {
 	.get_property		= sm5713_fg_get_property,
 };
 
+static ssize_t charging_enabled_show(struct device *dev,
+				     struct device_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "%d\n", sm5713_chg_get_charging_enabled() ? 1 : 0);
+}
+
+static ssize_t charging_enabled_store(struct device *dev,
+				      struct device_attribute *attr,
+				      const char *buf, size_t count)
+{
+	bool enable;
+	int ret;
+
+	ret = kstrtobool(buf, &enable);
+	if (ret)
+		return ret;
+
+	ret = sm5713_chg_set_charging_enabled(enable);
+	if (ret)
+		return ret;
+
+	return count;
+}
+
+static struct device_attribute dev_attr_charging_enabled =
+	__ATTR(charging_enabled, 0664, charging_enabled_show, charging_enabled_store);
+
+static struct attribute *sm5713_fg_attrs[] = {
+	&dev_attr_charging_enabled.attr,
+	NULL,
+};
+
+static const struct attribute_group sm5713_fg_attr_group = {
+	.attrs = sm5713_fg_attrs,
+};
+
 static const struct regmap_config sm5713_fg_regmap_config = {
 	.reg_bits		= 8,
 	.val_bits		= 16,
@@ -368,6 +408,10 @@ static int sm5713_fg_probe(struct i2c_client *client)
 	if (IS_ERR(fg->battery))
 		return dev_err_probe(dev, PTR_ERR(fg->battery),
 				     "failed to register battery\n");
+
+	ret = devm_device_add_group(&fg->battery->dev, &sm5713_fg_attr_group);
+	if (ret)
+		dev_warn(dev, "failed to add battery sysfs group: %d\n", ret);
 
 	if (!power_supply_get_battery_info(fg->battery, &bat_info)) {
 		if (bat_info->charge_full_design_uah > 0)

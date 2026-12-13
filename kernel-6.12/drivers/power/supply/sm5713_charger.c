@@ -7,7 +7,9 @@
 #include <linux/mutex.h>
 #include <linux/of.h>
 #include <linux/power_supply.h>
+#include <linux/regulator/driver.h>
 #include <linux/regmap.h>
+#include <linux/thermal.h>
 #include <linux/workqueue.h>
 
 #define SM5713_CHG_STATUS1	0x0d
@@ -79,8 +81,10 @@ struct sm5713_charger {
 	unsigned int end_threshold;
 	bool limit_active;
 	bool temp_inhibit;
+	bool user_inhibit;
 	u8 temp_throttle;
 	bool hv_9v;
+	bool otg_boost;
 	bool vbus;
 	bool charging;
 	int health;
@@ -88,6 +92,26 @@ struct sm5713_charger {
 	bool suspended;
 	bool wdtcntl_saved_valid;
 	u32 wdtcntl_saved;
+	struct thermal_zone_device *ac_tz;
+};
+
+static int sm5713_ac_get_temp(struct thermal_zone_device *tz, int *temp)
+{
+	struct power_supply *bat;
+	union power_supply_propval val;
+
+	*temp = 25000;
+	bat = power_supply_get_by_name("battery");
+	if (bat) {
+		if (!power_supply_get_property(bat, POWER_SUPPLY_PROP_TEMP, &val))
+			*temp = val.intval * 100;
+		power_supply_put(bat);
+	}
+	return 0;
+}
+
+static const struct thermal_zone_device_ops sm5713_ac_tz_ops = {
+	.get_temp = sm5713_ac_get_temp,
 };
 
 static int sm5713_chg_read(struct sm5713_charger *chg, u8 reg, u32 *val)
@@ -110,7 +134,7 @@ static int sm5713_chg_refresh(struct sm5713_charger *chg)
 	if (sm5713_chg_read(chg, SM5713_CHG_STATUS2, &st2))
 		return -EIO;
 
-	chg->vbus = st1 & SM5713_CHG_STATUS1_VBUS_POK;
+	chg->vbus = !chg->otg_boost && (st1 & SM5713_CHG_STATUS1_VBUS_POK);
 	chg->charging = st2 & SM5713_CHG_STATUS2_CHARGING;
 	chg->wdt_expired = st2 & SM5713_CHG_STATUS2_WDT_EXPIRED;
 
@@ -171,6 +195,11 @@ static void sm5713_chg_limit_work(struct work_struct *work)
 				      SM5713_CHG_CABLE_PERIOD);
 }
 
+static bool sm5713_chg_charging_allowed(const struct sm5713_charger *chg)
+{
+	return !(chg->limit_active || chg->temp_inhibit || chg->user_inhibit);
+}
+
 static void sm5713_chg_kick_watchdog(struct sm5713_charger *chg)
 {
 	mutex_lock(&chg->lock);
@@ -180,14 +209,14 @@ static void sm5713_chg_kick_watchdog(struct sm5713_charger *chg)
 
 	__sm5713_chg_update_limit(chg);
 
-	if (chg->vbus && !chg->limit_active && !chg->temp_inhibit) {
+	if (chg->vbus && sm5713_chg_charging_allowed(chg)) {
 		sm5713_chg_update_bits(chg, SM5713_CHG_CNTL1,
 				       SM5713_CHG_CNTL1_ENQ4FET,
 				       SM5713_CHG_CNTL1_ENQ4FET);
 		sm5713_chg_update_bits(chg, SM5713_CHG_WDTCNTL,
 				       SM5713_CHG_WDTCNTL_RESET,
 				       SM5713_CHG_WDTCNTL_RESET);
-	} else if (chg->vbus && (chg->limit_active || chg->temp_inhibit)) {
+	} else if (chg->vbus) {
 		sm5713_chg_update_bits(chg, SM5713_CHG_CNTL1,
 				       SM5713_CHG_CNTL1_ENQ4FET, 0);
 	}
@@ -411,7 +440,7 @@ static void sm5713_chg_cable_work(struct work_struct *work)
 		sm5713_chg_set_cc_current(chg, cc_ma);
 
 	if (chg->vbus && (!prev_vbus || chg->temp_inhibit != prev_inhibit)) {
-		bool allow = !(chg->limit_active || chg->temp_inhibit);
+		bool allow = sm5713_chg_charging_allowed(chg);
 
 		sm5713_chg_update_bits(chg, SM5713_CHG_CNTL1,
 				       SM5713_CHG_CNTL1_ENQ4FET,
@@ -479,6 +508,8 @@ static int sm5713_chg_set_otg_boost(struct sm5713_charger *chg, bool on)
 					     SM5713_CHG_CNTL2_MODE_MASK,
 					     SM5713_CHG_OP_MODE_CHG_VBUS);
 	}
+	if (!ret)
+		chg->otg_boost = on;
 
 	mutex_unlock(&chg->lock);
 
@@ -489,6 +520,44 @@ static int sm5713_chg_set_otg_boost(struct sm5713_charger *chg, bool on)
 
 	return ret;
 }
+
+static int sm5713_otg_vbus_enable(struct regulator_dev *rdev)
+{
+	return sm5713_chg_set_otg_boost(rdev_get_drvdata(rdev), true);
+}
+
+static int sm5713_otg_vbus_disable(struct regulator_dev *rdev)
+{
+	return sm5713_chg_set_otg_boost(rdev_get_drvdata(rdev), false);
+}
+
+static int sm5713_otg_vbus_is_enabled(struct regulator_dev *rdev)
+{
+	struct sm5713_charger *chg = rdev_get_drvdata(rdev);
+	bool enabled;
+
+	mutex_lock(&chg->lock);
+	enabled = chg->otg_boost;
+	mutex_unlock(&chg->lock);
+
+	return enabled;
+}
+
+static const struct regulator_ops sm5713_otg_vbus_ops = {
+	.enable = sm5713_otg_vbus_enable,
+	.disable = sm5713_otg_vbus_disable,
+	.is_enabled = sm5713_otg_vbus_is_enabled,
+};
+
+static const struct regulator_desc sm5713_otg_vbus_desc = {
+	.name = "sm5713-otg-vbus",
+	.of_match = of_match_ptr("otg-vbus"),
+	.type = REGULATOR_VOLTAGE,
+	.owner = THIS_MODULE,
+	.ops = &sm5713_otg_vbus_ops,
+	.fixed_uV = 5100000,
+	.n_voltages = 1,
+};
 
 static ssize_t sm5713_chg_otg_write(struct file *file,
 				    const char __user *ubuf,
@@ -644,8 +713,8 @@ static int sm5713_chg_set_property(struct power_supply *psy,
 		if (chg->vbus) {
 			sm5713_chg_update_bits(chg, SM5713_CHG_CNTL1,
 					       SM5713_CHG_CNTL1_ENQ4FET,
-					       chg->limit_active ? 0 :
-					       SM5713_CHG_CNTL1_ENQ4FET);
+					       sm5713_chg_charging_allowed(chg) ?
+					       SM5713_CHG_CNTL1_ENQ4FET : 0);
 		}
 		dev_info(chg->dev, "charge limit %u%% (%s)\n",
 			 chg->end_threshold,
@@ -698,6 +767,104 @@ static const struct power_supply_desc sm5713_chg_desc = {
 	.property_is_writeable = sm5713_chg_property_is_writeable,
 };
 
+static struct sm5713_charger *sm5713_chg_inst;
+static bool sm5713_fled_boost_active;
+
+int sm5713_chg_regmap_update(u8 reg, u8 val, u8 mask)
+{
+	if (!sm5713_chg_inst || !sm5713_chg_inst->regmap)
+		return -EPROBE_DEFER;
+
+	return regmap_update_bits(sm5713_chg_inst->regmap, reg, mask, val);
+}
+EXPORT_SYMBOL_GPL(sm5713_chg_regmap_update);
+
+int sm5713_chg_set_fled_boost(bool enable)
+{
+	struct sm5713_charger *chg = sm5713_chg_inst;
+	u32 val = 0;
+	int ret;
+
+	if (!chg || !chg->regmap)
+		return -EPROBE_DEFER;
+
+	mutex_lock(&chg->lock);
+	ret = regmap_read(chg->regmap, SM5713_CHG_CNTL2, &val);
+	if (ret)
+		goto out;
+
+	if (enable) {
+		if ((val & 0x0f) != 0x07) {
+			regmap_update_bits(chg->regmap, SM5713_CHG_BSTCNTL1,
+					   0x0f, 0x01);
+			regmap_update_bits(chg->regmap, SM5713_CHG_CNTL2,
+					   0x0f, 0x08);
+			sm5713_fled_boost_active = true;
+		}
+	} else if (sm5713_fled_boost_active) {
+		if ((val & 0x0f) == 0x08)
+			regmap_update_bits(chg->regmap, SM5713_CHG_CNTL2,
+					   0x0f, 0x05);
+		sm5713_fled_boost_active = false;
+	}
+out:
+	mutex_unlock(&chg->lock);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(sm5713_chg_set_fled_boost);
+
+int sm5713_chg_set_charging_enabled(bool enable)
+{
+	struct sm5713_charger *chg = sm5713_chg_inst;
+	struct power_supply *bat;
+
+	if (!chg || !chg->regmap)
+		return -EPROBE_DEFER;
+
+	mutex_lock(&chg->lock);
+	chg->user_inhibit = !enable;
+	if (chg->vbus) {
+		bool allow = sm5713_chg_charging_allowed(chg);
+
+		sm5713_chg_update_bits(chg, SM5713_CHG_CNTL1,
+				       SM5713_CHG_CNTL1_ENQ4FET,
+				       allow ? SM5713_CHG_CNTL1_ENQ4FET : 0);
+		if (allow)
+			sm5713_chg_update_bits(chg, SM5713_CHG_WDTCNTL,
+					       SM5713_CHG_WDTCNTL_RESET,
+					       SM5713_CHG_WDTCNTL_RESET);
+		sm5713_chg_refresh(chg);
+	}
+	mutex_unlock(&chg->lock);
+
+	if (chg->psy)
+		power_supply_changed(chg->psy);
+	bat = power_supply_get_by_name("battery");
+	if (bat) {
+		power_supply_changed(bat);
+		power_supply_put(bat);
+	}
+
+	return 0;
+}
+EXPORT_SYMBOL_GPL(sm5713_chg_set_charging_enabled);
+
+bool sm5713_chg_get_charging_enabled(void)
+{
+	struct sm5713_charger *chg = sm5713_chg_inst;
+	bool enabled;
+
+	if (!chg)
+		return true;
+
+	mutex_lock(&chg->lock);
+	enabled = !chg->user_inhibit;
+	mutex_unlock(&chg->lock);
+
+	return enabled;
+}
+EXPORT_SYMBOL_GPL(sm5713_chg_get_charging_enabled);
+
 static const struct regmap_config sm5713_chg_regmap_config = {
 	.reg_bits	= 8,
 	.val_bits	= 8,
@@ -742,9 +909,33 @@ static int sm5713_chg_probe(struct i2c_client *client)
 				     "Failed to register power supply\n");
 
 	i2c_set_clientdata(client, chg);
+	sm5713_chg_inst = chg;
+
+	{
+		struct regulator_config rcfg = {
+			.dev = &client->dev,
+			.driver_data = chg,
+		};
+		struct regulator_dev *rdev;
+
+		rdev = devm_regulator_register(&client->dev,
+					       &sm5713_otg_vbus_desc, &rcfg);
+		if (IS_ERR(rdev))
+			return dev_err_probe(&client->dev, PTR_ERR(rdev),
+					     "Failed to register otg-vbus regulator\n");
+	}
 
 	debugfs_create_file("otg_boost", 0644, NULL, chg,
 			    &sm5713_chg_otg_fops);
+
+	chg->ac_tz = thermal_tripless_zone_device_register("ac", chg,
+							  &sm5713_ac_tz_ops,
+							  NULL);
+	if (IS_ERR(chg->ac_tz)) {
+		dev_warn(&client->dev, "Failed to register ac thermal zone: %ld\n",
+			 PTR_ERR(chg->ac_tz));
+		chg->ac_tz = NULL;
+	}
 
 	sm5713_chg_kick_watchdog(chg);
 	sm5713_chg_cable_work(&chg->cable_work.work);
@@ -806,6 +997,9 @@ static DEFINE_SIMPLE_DEV_PM_OPS(sm5713_chg_pm_ops, sm5713_chg_suspend,
 static void sm5713_chg_remove(struct i2c_client *client)
 {
 	struct sm5713_charger *chg = i2c_get_clientdata(client);
+
+	if (sm5713_chg_inst == chg)
+		sm5713_chg_inst = NULL;
 
 	cancel_delayed_work_sync(&chg->cable_work);
 	cancel_delayed_work_sync(&chg->wdt_work);

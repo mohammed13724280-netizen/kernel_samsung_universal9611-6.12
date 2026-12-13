@@ -1030,6 +1030,24 @@
 	};
 };
 
+/ {
+	sm5713_fled: sm5713-fled {
+		compatible = "siliconmitus,sm5713-fled";
+
+		sm5713-fled@0 {
+			id = <0>;
+			status = "okay";
+			flash-en-gpios = <&gpg0 6 GPIO_ACTIVE_HIGH>;
+			torch-en-gpios = <&gpa1 3 GPIO_ACTIVE_HIGH>;
+			flash-brightness = <0xF>;
+			preflash-brightness = <0x4>;
+			torch-brightness = <0x4>;
+			torch-brightness-levels = <0 1 2 4 5>;
+			timeout = <0xff>;
+		};
+	};
+};
+
 &i2c_3 {
 	status = "okay";
 	#address-cells = <1>;

@@ -3,12 +3,13 @@
 #include <linux/bitops.h>
 #include <linux/debugfs.h>
 #include <linux/delay.h>
+#include <linux/device.h>
 #include <linux/i2c.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/power_supply.h>
 #include <linux/regmap.h>
-#include <linux/usb/typec.h>
+#include <linux/sec_class.h>
 #include <linux/workqueue.h>
 
 #define SM5713_MUIC_DEVICEID		0x00
@@ -55,13 +56,13 @@ struct sm5713_muic {
 	struct mutex lock;
 	struct delayed_work work;
 	struct delayed_work afc_work;
-	struct typec_port *typec_port;
-	struct typec_partner *typec_partner;
+	struct device *switch_dev;
 	bool suspended;
 	bool online;
 	bool otg;
 	bool hv_9v;
 	bool afc_tried;
+	bool afc_disable;
 	int usb_type;
 	u32 devtype1;
 	u32 devtype2;
@@ -95,6 +96,19 @@ static void sm5713_muic_afc_work(struct work_struct *work)
 	mutex_lock(&muic->lock);
 	if (muic->suspended || regmap_read(muic->regmap, SM5713_MUIC_DEVICETYPE1, &dt1))
 		goto out;
+
+	if (muic->afc_disable) {
+		regmap_update_bits(muic->regmap, SM5713_MUIC_AFCCNTL,
+				   GENMASK(7, 6) | SM5713_MUIC_AFCCTRL_ENAFC |
+				   SM5713_MUIC_AFCCTRL_DIS_AFC,
+				   SM5713_MUIC_AFCCTRL_DIS_AFC);
+		if (muic->hv_9v) {
+			muic->hv_9v = false;
+			if (muic->psy)
+				power_supply_changed(muic->psy);
+		}
+		goto out;
+	}
 
 	if (dt1 & SM5713_MUIC_DT1_QC20) {
 		regmap_update_bits(muic->regmap, SM5713_MUIC_AFCCNTL,
@@ -158,6 +172,64 @@ out:
 	mutex_unlock(&muic->lock);
 }
 
+static ssize_t afc_disable_show(struct device *dev,
+				struct device_attribute *attr, char *buf)
+{
+	struct sm5713_muic *muic = dev_get_drvdata(dev);
+	bool disabled;
+
+	mutex_lock(&muic->lock);
+	disabled = muic->afc_disable;
+	mutex_unlock(&muic->lock);
+
+	return sysfs_emit(buf, "%d\n", disabled ? 1 : 0);
+}
+
+static ssize_t afc_disable_store(struct device *dev,
+				 struct device_attribute *attr,
+				 const char *buf, size_t count)
+{
+	struct sm5713_muic *muic = dev_get_drvdata(dev);
+	bool disable;
+	int ret;
+
+	ret = kstrtobool(buf, &disable);
+	if (ret)
+		return ret;
+
+	mutex_lock(&muic->lock);
+	muic->afc_disable = disable;
+	if (disable) {
+		regmap_update_bits(muic->regmap, SM5713_MUIC_AFCCNTL,
+				   GENMASK(7, 6) | SM5713_MUIC_AFCCTRL_ENAFC |
+				   SM5713_MUIC_AFCCTRL_DIS_AFC,
+				   SM5713_MUIC_AFCCTRL_DIS_AFC);
+		if (muic->hv_9v) {
+			regmap_update_bits(muic->regmap, SM5713_MUIC_AFCCNTL,
+					   SM5713_MUIC_AFCCTRL_DP_RESET,
+					   SM5713_MUIC_AFCCTRL_DP_RESET);
+			muic->hv_9v = false;
+			if (muic->psy)
+				power_supply_changed(muic->psy);
+		}
+		cancel_delayed_work(&muic->afc_work);
+	} else {
+		regmap_update_bits(muic->regmap, SM5713_MUIC_AFCCNTL,
+				   SM5713_MUIC_AFCCTRL_DIS_AFC, 0);
+		if ((muic->devtype1 & (SM5713_MUIC_DT1_AFC | SM5713_MUIC_DT1_QC20)) ||
+		    muic->usb_type == POWER_SUPPLY_USB_TYPE_DCP) {
+			muic->afc_tried = true;
+			schedule_delayed_work(&muic->afc_work,
+					      msecs_to_jiffies(100));
+		}
+	}
+	mutex_unlock(&muic->lock);
+
+	return count;
+}
+
+static DEVICE_ATTR(afc_disable, 0664, afc_disable_show, afc_disable_store);
+
 static void sm5713_muic_poll(struct work_struct *work)
 {
 	struct sm5713_muic *muic =
@@ -183,27 +255,16 @@ static void sm5713_muic_poll(struct work_struct *work)
 				 muic->usb_type, usb_type, muic->otg, otg,
 				 dt1, dt2, adc, cntl);
 
-			if (muic->typec_port) {
-				bool attached = otg ||
-					usb_type != POWER_SUPPLY_USB_TYPE_UNKNOWN;
-
-				typec_set_data_role(muic->typec_port,
-						    otg ? TYPEC_HOST : TYPEC_DEVICE);
-				typec_set_pwr_role(muic->typec_port,
-						   otg ? TYPEC_SOURCE : TYPEC_SINK);
-
-				if (attached && !muic->typec_partner) {
-					struct typec_partner_desc desc = { };
-
-					muic->typec_partner =
-						typec_register_partner(muic->typec_port,
-								       &desc);
-					if (IS_ERR(muic->typec_partner))
-						muic->typec_partner = NULL;
-				} else if (!attached && muic->typec_partner) {
-					typec_unregister_partner(muic->typec_partner);
-					muic->typec_partner = NULL;
-				}
+			if (otg != muic->otg) {
+				regmap_update_bits(muic->regmap,
+						   SM5713_MUIC_MANUAL_SW,
+						   GENMASK(5, 0),
+						   otg ? SM5713_MUIC_SW_USB :
+							 SM5713_MUIC_SW_OPEN);
+				regmap_update_bits(muic->regmap,
+						   SM5713_MUIC_CNTL,
+						   SM5713_MUIC_CNTL_MANUAL,
+						   otg ? SM5713_MUIC_CNTL_MANUAL : 0);
 			}
 		}
 
@@ -227,7 +288,7 @@ static void sm5713_muic_poll(struct work_struct *work)
 
 		if ((dt1 & (SM5713_MUIC_DT1_AFC | SM5713_MUIC_DT1_QC20)) ||
 		    usb_type == POWER_SUPPLY_USB_TYPE_DCP) {
-			if (!muic->hv_9v && !muic->afc_tried) {
+			if (!muic->afc_disable && !muic->hv_9v && !muic->afc_tried) {
 				muic->afc_tried = true;
 				schedule_delayed_work(&muic->afc_work,
 						      msecs_to_jiffies(100));
@@ -262,7 +323,7 @@ static int sm5713_muic_set_otg(struct sm5713_muic *muic, bool on)
 	if (!ret)
 		ret = regmap_update_bits(muic->regmap, SM5713_MUIC_CNTL,
 					 SM5713_MUIC_CNTL_MANUAL,
-					 on ? SM5713_MUIC_CNTL_MANUAL : 0);
+					 on ? 0 : SM5713_MUIC_CNTL_MANUAL);
 
 	mutex_unlock(&muic->lock);
 
@@ -270,6 +331,15 @@ static int sm5713_muic_set_otg(struct sm5713_muic *muic, bool on)
 
 	return ret;
 }
+
+static struct sm5713_muic *sm5713_muic_inst;
+
+void sm5713_muic_set_host_path(bool on)
+{
+	if (sm5713_muic_inst)
+		sm5713_muic_set_otg(sm5713_muic_inst, on);
+}
+EXPORT_SYMBOL_GPL(sm5713_muic_set_host_path);
 
 static ssize_t sm5713_muic_otg_write(struct file *file,
 				     const char __user *ubuf,
@@ -434,23 +504,20 @@ static int sm5713_muic_probe(struct i2c_client *client)
 		return dev_err_probe(&client->dev, PTR_ERR(muic->psy),
 				     "Failed to register power supply\n");
 
-	struct typec_capability typec_cap = {
-		.type = TYPEC_PORT_DRP,
-		.data = TYPEC_PORT_DRD,
-		.revision = 0x0120,
-		.prefer_role = TYPEC_SINK,
-	};
-
-	muic->typec_port = typec_register_port(&client->dev, &typec_cap);
-	if (IS_ERR(muic->typec_port)) {
-		dev_warn(&client->dev, "Failed to register Type-C port: %ld\n",
-			 PTR_ERR(muic->typec_port));
-		muic->typec_port = NULL;
-	}
-
 	i2c_set_clientdata(client, muic);
+	sm5713_muic_inst = muic;
 
 	debugfs_create_file("otg", 0644, NULL, muic, &sm5713_muic_otg_fops);
+
+	muic->switch_dev = sec_device_create(muic, "switch");
+	if (!IS_ERR(muic->switch_dev)) {
+		if (device_create_file(muic->switch_dev,
+				       &dev_attr_afc_disable))
+			dev_warn(&client->dev,
+				 "Failed to create afc_disable sysfs\n");
+	} else {
+		muic->switch_dev = NULL;
+	}
 
 	device_init_wakeup(&client->dev, true);
 
@@ -486,16 +553,19 @@ static void sm5713_muic_remove(struct i2c_client *client)
 {
 	struct sm5713_muic *muic = i2c_get_clientdata(client);
 
+	if (sm5713_muic_inst == muic)
+		sm5713_muic_inst = NULL;
+
 	cancel_delayed_work_sync(&muic->work);
 	cancel_delayed_work_sync(&muic->afc_work);
 	if (muic->online) {
 		pm_relax(muic->dev);
 		muic->online = false;
 	}
-	if (muic->typec_partner)
-		typec_unregister_partner(muic->typec_partner);
-	if (muic->typec_port)
-		typec_unregister_port(muic->typec_port);
+	if (muic->switch_dev) {
+		device_remove_file(muic->switch_dev, &dev_attr_afc_disable);
+		sec_device_destroy(muic->switch_dev->devt);
+	}
 }
 
 static const struct of_device_id sm5713_muic_of_match[] = {
