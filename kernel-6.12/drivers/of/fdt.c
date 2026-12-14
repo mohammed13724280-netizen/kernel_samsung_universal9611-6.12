@@ -1075,26 +1075,47 @@ int __init early_init_dt_scan_chosen(char *cmdline)
 				fdt_totalsize(initial_boot_params));
 	}
 
-	/* Put CONFIG_CMDLINE in if forced or if data had nothing in it to start */
-	if (overwrite_incoming_cmdline || !cmdline[0])
-		strscpy(cmdline, config_cmdline, COMMAND_LINE_SIZE);
-
 	/* Retrieve command line unless forcing */
 	if (read_dt_cmdline)
 		p = of_get_flat_dt_prop(node, "bootargs", &l);
 	if (p != NULL && l > 0) {
 		if (concat_cmdline) {
-			int cmdline_len;
-			int copy_len;
-			strlcat(cmdline, " ", COMMAND_LINE_SIZE);
-			cmdline_len = strlen(cmdline);
-			copy_len = COMMAND_LINE_SIZE - cmdline_len - 1;
-			copy_len = min((int)l, copy_len);
-			strncpy(cmdline + cmdline_len, p, copy_len);
-			cmdline[cmdline_len + copy_len] = '\0';
+			const char *s = p;
+			const char *end = p + strnlen(p, l);
+
+			cmdline[0] = '\0';
+			while (s < end) {
+				const char *tok;
+				size_t tlen;
+
+				while (s < end && *s == ' ')
+					s++;
+				if (s >= end)
+					break;
+				tok = s;
+				while (s < end && *s != ' ')
+					s++;
+				tlen = s - tok;
+				if ((tlen >= 20 && !strncmp(tok, "androidboot.selinux=", 20)) ||
+				    (tlen >= 13 && !strncmp(tok, "reserve-fimc=", 13)) ||
+				    (tlen >= 9 && !strncmp(tok, "loglevel=", 9)) ||
+				    (tlen == 11 && !strncmp(tok, "console=ram", 11)) ||
+				    (tlen == 10 && !strncmp(tok, "oops=panic", 10)))
+					continue;
+				if (cmdline[0])
+					strlcat(cmdline, " ", COMMAND_LINE_SIZE);
+				if (strlen(cmdline) + tlen + 1 < COMMAND_LINE_SIZE)
+					strncat(cmdline, tok, tlen);
+			}
+			if (config_cmdline[0]) {
+				strlcat(cmdline, " ", COMMAND_LINE_SIZE);
+				strlcat(cmdline, config_cmdline, COMMAND_LINE_SIZE);
+			}
 		} else {
 			strscpy(cmdline, p, min(l, COMMAND_LINE_SIZE));
 		}
+	} else if (overwrite_incoming_cmdline || !cmdline[0]) {
+		strscpy(cmdline, config_cmdline, COMMAND_LINE_SIZE);
 	}
 
 handle_cmdline:
