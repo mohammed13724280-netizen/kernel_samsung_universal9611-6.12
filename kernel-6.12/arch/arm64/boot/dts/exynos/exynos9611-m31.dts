@@ -237,9 +237,12 @@
 			interrupts = <GIC_SPI 186 IRQ_TYPE_LEVEL_HIGH>;
 			phys = <&usb_phy 0>;
 			phy-names = "usb2-phy";
-			dr_mode = "peripheral";
+			dr_mode = "otg";
+			usb-role-switch;
+			role-switch-default-mode = "peripheral";
 			maximum-speed = "high-speed";
 			snps,dis-u2-freeclk-exists-quirk;
+			snps,dis_u2_susphy_quirk;
 			snps,dis_enblslpm_quirk;
 			snps,dis_rxdet_inp3_quirk;
 			snps,usb2-gadget-lpm-disable;
@@ -1005,6 +1008,8 @@
 		pinctrl-names = "default";
 		pinctrl-0 = <&usbpd_irq>;
 		interrupts-extended = <&gpa2 3 IRQ_TYPE_LEVEL_LOW>;
+		vbus-supply = <&otg_vbus>;
+		usb-role-switch = <&usb_dwc3>;
 	};
 };
 
@@ -1022,6 +1027,10 @@
 	charger: charger@49 {
 		compatible = "samsung,sm5713-charger";
 		reg = <0x49>;
+
+		otg_vbus: otg-vbus {
+			regulator-name = "sm5713-otg-vbus";
+		};
 	};
 
 	muic: muic@25 {
@@ -1289,6 +1298,10 @@
 
 &abox_debug {
 	memory-region = <&abox_rmem>;
+};
+
+&fm {
+	status = "okay";
 };
 
 &hsi2c_3 {

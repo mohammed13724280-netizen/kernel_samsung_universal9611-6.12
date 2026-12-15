@@ -978,6 +978,13 @@
 			#gpio-cells = <2>;
 		};
 
+		fm_lna_en: fm-lna-en-pins {
+			samsung,pins = "gpg4-2";
+			samsung,pin-function = <1>;
+			samsung,pin-pud = <0>;
+			samsung,pin-val = <0>;
+		};
+
 		i2c0_bus: i2c0-bus-pins {
 			samsung,pins = "gpp0-1", "gpp0-0";
 			samsung,pin-function = <2>;
@@ -2048,6 +2055,20 @@
 			samsung,area = <1>;
 			samsung,offset = <0x7EF000>;
 		};
+	};
+
+	fm: fm@14ac0000 {
+		compatible = "samsung,exynos9610-fm";
+		reg = <0x0 0x14ac0000 0x2000>,
+		      <0x0 0x14800800 0x10>;
+		elna_gpio = <&gpg4 2 0x1>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&fm_lna_en>;
+		clocks = <&cmu_dispaud CLK_MOUT_AUD_FM>,
+			 <&cmu_dispaud CLK_GOUT_ABOX_BCLK_SPDY>,
+			 <&cmu_dispaud CLK_DOUT_AUD_FM>;
+		clock-names = "mux_aud_fm", "qch_fm", "clk_aud_fm";
+		status = "disabled";
 	};
 
 	gpu_clk: clock-controller@11430000 {
