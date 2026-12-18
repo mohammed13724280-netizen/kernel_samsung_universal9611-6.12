@@ -306,3 +306,12 @@ config EXYNOS9610_INPUT_BOOST
 	help
 	  Boosts CPUCL0, CPUCL1, and MIF frequencies on touchscreen input
 	  events without requiring userspace PowerHAL hints.
+
+config EXYNOS9610_UFC
+	bool "Exynos 9610/9611 User Frequency Control (UFC)"
+	depends on EXYNOS9610_CPUCLK
+	help
+	  Exposes the vendor /sys/power/cpufreq_{table,min_limit,max_limit}
+	  interface used by userspace to place minimum and maximum limits on
+	  the CPUCL0 (A53) and CPUCL1 (A73) clusters.  The limits are applied
+	  to the cpufreq policies through frequency QoS requests.

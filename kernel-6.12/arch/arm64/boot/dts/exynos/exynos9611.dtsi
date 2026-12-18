@@ -111,14 +111,14 @@
 						regulator-name = "vdd_ldo40";
 						regulator-min-microvolt = <3300000>;
 						regulator-max-microvolt = <3300000>;
-						regulator-always-on;
+						regulator-boot-on;
 					};
 
 					l42_reg: LDO42 {
 						regulator-name = "vdd_ldo42";
 						regulator-min-microvolt = <1800000>;
 						regulator-max-microvolt = <1800000>;
-						regulator-always-on;
+						regulator-boot-on;
 					};
 				};
 			};
@@ -203,6 +203,74 @@
 			samsung,sw-user-offset = <0x100>;
 			samsung,vco-min-hz = <1500000000>;
 			samsung,vco-max-hz = <3000000000>;
+		};
+	};
+
+	cpufreq-ufc {
+		compatible = "samsung,exynos9610-ufc";
+
+		#define PM_QOS_MIN_LIMIT		0
+		#define PM_QOS_MIN_WO_BOOST_LIMIT	1
+		#define PM_QOS_MAX_LIMIT		2
+
+		domain@0 {
+			device_type = "cpufreq-userctrl";
+			shared-cpus = "0-3";
+
+			user-default-qos = <806000>;
+			user-boost = <0>;
+		};
+
+		domain@1 {
+			device_type = "cpufreq-userctrl";
+			shared-cpus = "4-7";
+
+			user-default-qos = <936000>;
+			user-boost = <1>;
+
+			min-limit {
+				ctrl-type = <PM_QOS_MIN_LIMIT>;
+				table = < 2314000  1742000
+					2210000  806000
+					2184000  806000
+					2080000  806000
+					1976000  806000
+					1898000  806000
+					1768000  806000
+					1664000  806000
+					1508000  806000
+					1456000  806000
+					1352000  806000
+					1248000  806000
+					1144000  806000
+					1040000  806000
+					936000   806000
+					832000   806000
+					728000   806000
+					>;
+			};
+
+			max-limit {
+				ctrl-type = <PM_QOS_MAX_LIMIT>;
+				table = < 2314000  1742000
+					2210000  1742000
+					2184000  1742000
+					2080000  1742000
+					1976000  1742000
+					1898000  1638000
+					1768000  1638000
+					1664000  1534000
+					1508000  1534000
+					1456000  1456000
+					1352000  1326000
+					1248000  1222000
+					1144000  1222000
+					1040000  1118000
+					936000   1053000
+					832000   1053000
+					728000   1053000
+					>;
+			};
 		};
 	};
 
@@ -1413,17 +1481,11 @@
 		#power-domain-cells = <0>;
 	};
 
-	sysmmu_dpu_clk: sysmmu-dpu-clock {
-		compatible = "fixed-clock";
-		#clock-cells = <0>;
-		clock-frequency = <400000000>;
-	};
-
 	sysmmu_dpu: iommu@14820000 {
 		compatible = "samsung,exynos-sysmmu";
 		reg = <0x0 0x14820000 0x9000>;
 		interrupts = <GIC_SPI 218 IRQ_TYPE_LEVEL_HIGH>;
-		clocks = <&sysmmu_dpu_clk>;
+		clocks = <&cmu_dispaud CLK_GOUT_DISPAUD_SMMU_DPU_CLK>;
 		clock-names = "sysmmu";
 		#iommu-cells = <0>;
 	};
@@ -2080,6 +2142,9 @@
 	gpu_opp_table: opp-table-gpu {
 		compatible = "operating-points-v2";
 
+		opp-156000000 {
+			opp-hz = /bits/ 64 <156000000>;
+		};
 		opp-260000000 {
 			opp-hz = /bits/ 64 <260000000>;
 		};

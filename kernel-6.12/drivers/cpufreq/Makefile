@@ -116,3 +116,4 @@ obj-$(CONFIG_SPARC_US3_CPUFREQ)		+= sparc-us3-cpufreq.o
 obj-$(CONFIG_ARM_EXYNOS_ACPM_DVFS)	+= exynos-acpm-dvfs.o
 obj-$(CONFIG_EXYNOS9610_CPUCLK)		+= exynos9610-cpuclk.o
 obj-$(CONFIG_EXYNOS9610_INPUT_BOOST)	+= exynos9610_input_boost.o
+obj-$(CONFIG_EXYNOS9610_UFC)		+= exynos9610-ufc.o
