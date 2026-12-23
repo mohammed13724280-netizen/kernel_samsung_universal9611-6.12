@@ -1,5 +1,5 @@
 menuconfig SEC_SIPC_MODEM_IF
-	bool "Samsung Mobile SIPC Modem Interface"
+	tristate "Samsung Mobile SIPC Modem Interface"
 	default n
 	help
 	  Samsung Modem Interface Driver

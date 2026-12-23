@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 
 #include <linux/export.h>
+#include <linux/module.h>
 #include <linux/jiffies.h>
 #include <linux/mutex.h>
 #include <linux/plist.h>
@@ -208,3 +209,4 @@ int exynos_pm_qos_remove_notifier(int pm_qos_class, struct notifier_block *nb)
 		&exynos_pm_qos_objs[pm_qos_class].constraints.notifiers, nb);
 }
 EXPORT_SYMBOL_GPL(exynos_pm_qos_remove_notifier);
+MODULE_LICENSE("GPL");

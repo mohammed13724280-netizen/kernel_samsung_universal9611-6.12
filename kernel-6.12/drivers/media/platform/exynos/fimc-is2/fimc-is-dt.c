@@ -97,8 +97,13 @@ static int parse_gate_info(struct exynos_platform_fimc_is *pdata, struct device_
 	}
 	i = 0;
 	while ((group_np = of_get_next_child(gate_info_np, group_np))) {
-		struct exynos_fimc_is_clk_gate_group *group =
-				&gate_info->groups[i];
+		struct exynos_fimc_is_clk_gate_group *group;
+
+		if (i >= ARRAY_SIZE(gate_info->groups)) {
+			of_node_put(group_np);
+			break;
+		}
+		group = &gate_info->groups[i];
 		of_property_for_each_u32(group_np, "mask_clk_on_org", u) {
 			printk(KERN_INFO "(%d) int1 value: %d\n", i, u);
 			group->mask_clk_on_org |= (1 << u);
@@ -124,6 +129,7 @@ static int parse_gate_info(struct exynos_platform_fimc_is *pdata, struct device_
 		);
 	}
 
+	of_node_put(gate_info_np);
 	pdata->gate_info = gate_info;
 	pdata->gate_info->clk_on_off = exynos_fimc_is_clk_gate;
 
@@ -281,11 +287,13 @@ int fimc_is_parse_dt(struct platform_device *pdev)
 		ret = fimc_is_vender_dt(vender_np);
 		if (ret)
 			probe_err("fimc_is_vender_dt is fail(%d)", ret);
+		of_node_put(vender_np);
 	}
 
 	pdata->pinctrl = devm_pinctrl_get(dev);
 	if (IS_ERR(pdata->pinctrl)) {
 		probe_err("devm_pinctrl_get is fail");
+		ret = PTR_ERR(pdata->pinctrl);
 		goto p_err;
 	}
 
@@ -294,6 +302,7 @@ int fimc_is_parse_dt(struct platform_device *pdev)
 		ret = parse_dvfs_table(dvfs, pdata, dvfs_np);
 		if (ret)
 			probe_err("parse_dvfs_table is fail(%d)", ret);
+		of_node_put(dvfs_np);
 	}
 
 	dev->platform_data = pdata;
@@ -301,6 +310,7 @@ int fimc_is_parse_dt(struct platform_device *pdev)
 	return 0;
 
 p_err:
+	kfree(pdata->gate_info);
 	kfree(pdata);
 	return ret;
 }
@@ -420,6 +430,8 @@ int fimc_is_sensor_parse_dt(struct platform_device *pdev)
 		if (!pdata->dma_abstract) {
 			kfree(pdata->vc_ch);
 			kfree(pdata->dma_ch);
+			pdata->vc_ch = NULL;
+			pdata->dma_ch = NULL;
 		}
 	}
 
@@ -811,13 +823,15 @@ int fimc_is_module_parse_dt(struct device *dev,
 	}
 
 	pdata->power_seq_dt = of_property_read_bool(dnode, "use_power_seq");
-	if(pdata->power_seq_dt == true) {
+	if (pdata->power_seq_dt == true) {
 		power_np = of_find_node_by_name(dnode, "power_seq");
 		if (!power_np) {
 			probe_err("power sequence is not declared to DT");
+			ret = -ENODEV;
 			goto p_err;
 		} else {
 			parse_power_seq_data(pdata, power_np);
+			of_node_put(power_np);
 		}
 	} else {
 		ret = module_callback(dev, pdata);
@@ -830,6 +844,7 @@ int fimc_is_module_parse_dt(struct device *dev,
 	pdata->pinctrl = devm_pinctrl_get(dev);
 	if (IS_ERR(pdata->pinctrl)) {
 		probe_err("devm_pinctrl_get is fail");
+		ret = PTR_ERR(pdata->pinctrl);
 		goto p_err;
 	}
 
@@ -922,6 +937,12 @@ int fimc_is_spi_parse_dt(struct fimc_is_spi *spi)
 	}
 
 	spi->parent_pinctrl = devm_pinctrl_get(spi->device->dev.parent->parent);
+	if (IS_ERR(spi->parent_pinctrl)) {
+		err("devm_pinctrl_get(parent) is failed");
+		ret = PTR_ERR(spi->parent_pinctrl);
+		spi->parent_pinctrl = NULL;
+		goto p_err;
+	}
 
 	s = pinctrl_lookup_state(spi->parent_pinctrl, "spi_out");
 	if (IS_ERR_OR_NULL(s)) {

@@ -300,7 +300,7 @@ config EXYNOS9610_CPUCLK
 	  the thermal zones can throttle the clusters.
 
 config EXYNOS9610_INPUT_BOOST
-	bool "Exynos 9610/9611 kernel touchscreen input booster"
+	tristate "Exynos 9610/9611 kernel touchscreen input booster"
 	depends on EXYNOS9610_CPUCLK && INPUT
 	select EXYNOS_PM_QOS
 	help
@@ -308,7 +308,7 @@ config EXYNOS9610_INPUT_BOOST
 	  events without requiring userspace PowerHAL hints.
 
 config EXYNOS9610_UFC
-	bool "Exynos 9610/9611 User Frequency Control (UFC)"
+	tristate "Exynos 9610/9611 User Frequency Control (UFC)"
 	depends on EXYNOS9610_CPUCLK
 	help
 	  Exposes the vendor /sys/power/cpufreq_{table,min_limit,max_limit}

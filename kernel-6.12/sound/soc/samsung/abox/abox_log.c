@@ -418,7 +418,7 @@ static void abox_log_test_work_func(struct work_struct *work)
 }
 #endif
 
-static int __init samsung_abox_log_late_initcall(void)
+int __init samsung_abox_log_late_initcall(void)
 {
 	pr_info("%s\n", __func__);
 
@@ -434,4 +434,6 @@ static int __init samsung_abox_log_late_initcall(void)
 
 	return 0;
 }
+#ifndef MODULE
 late_initcall(samsung_abox_log_late_initcall);
+#endif

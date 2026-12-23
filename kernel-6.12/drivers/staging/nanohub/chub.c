@@ -47,9 +47,68 @@
 #include "chub_ipc.h"
 #include "chub_dbg.h"
 #include "pmucal_shub.h"
-#ifdef CONFIG_SENSORS_SSP
+#if IS_ENABLED(CONFIG_SENSORS_SSP)
 #include <linux/gpio.h>
 #include "../../sensorhub/ssp_platform.h"
+
+static DEFINE_MUTEX(ssp_ops_lock);
+static const struct ssp_ops *g_ssp_ops;
+static struct contexthub_ipc_info *g_chub_ipc;
+
+static void chub_init_ssp_locked(struct contexthub_ipc_info *chub,
+				 const struct ssp_ops *ops)
+{
+	void *ssp_data;
+
+	if (!chub || !ops || chub->ssp_data)
+		return;
+
+	ssp_data = ops->probe(chub->dev);
+	if (IS_ERR_OR_NULL(ssp_data)) {
+		dev_err(chub->dev, "[nanohub] ssp_probe failed\n");
+		return;
+	}
+
+	chub->ssp_data = ssp_data;
+	ops->platform_init(chub->ssp_data, chub);
+	ops->set_firmware_name(chub->ssp_data, chub->os_name);
+}
+
+int chub_register_ssp_ops(const struct ssp_ops *ops)
+{
+	if (!ops)
+		return -EINVAL;
+
+	mutex_lock(&ssp_ops_lock);
+	g_ssp_ops = ops;
+	if (g_chub_ipc)
+		chub_init_ssp_locked(g_chub_ipc, g_ssp_ops);
+	mutex_unlock(&ssp_ops_lock);
+
+	return 0;
+}
+EXPORT_SYMBOL_GPL(chub_register_ssp_ops);
+
+void chub_unregister_ssp_ops(const struct ssp_ops *ops)
+{
+	mutex_lock(&ssp_ops_lock);
+	if (g_ssp_ops == ops) {
+		if (g_chub_ipc && g_chub_ipc->ssp_data && ops->remove) {
+			ops->remove(g_chub_ipc->ssp_data);
+			g_chub_ipc->ssp_data = NULL;
+		}
+		g_ssp_ops = NULL;
+	}
+	mutex_unlock(&ssp_ops_lock);
+}
+EXPORT_SYMBOL_GPL(chub_unregister_ssp_ops);
+
+void chub_ssp_dump_write_file(struct contexthub_ipc_info *ipc, void *dump_data,
+			      int dump_size, int err_type)
+{
+	if (g_ssp_ops && g_ssp_ops->dump_write_file && ipc && ipc->ssp_data)
+		g_ssp_ops->dump_write_file(ipc->ssp_data, dump_data, dump_size, err_type);
+}
 #endif
 
 #define WAIT_TIMEOUT_MS (1000)
@@ -61,7 +120,7 @@ enum { C2A_ON, C2A_OFF };
 static DEFINE_MUTEX(reset_mutex);
 static DEFINE_MUTEX(pmu_shutdown_mutex);
 
-#ifdef CONFIG_SENSORS_SSP
+#if IS_ENABLED(CONFIG_SENSORS_SSP)
 int contexthub_get_token(struct contexthub_ipc_info *ipc)
 #else
 static int contexthub_get_token(struct contexthub_ipc_info *ipc)
@@ -73,8 +132,11 @@ static int contexthub_get_token(struct contexthub_ipc_info *ipc)
 	atomic_inc(&ipc->in_use_ipc);
 	return 0;
 }
+#if IS_ENABLED(CONFIG_SENSORS_SSP)
+EXPORT_SYMBOL_GPL(contexthub_get_token);
+#endif
 
-#ifdef CONFIG_SENSORS_SSP
+#if IS_ENABLED(CONFIG_SENSORS_SSP)
 void contexthub_put_token(struct contexthub_ipc_info *ipc)
 #else
 static void contexthub_put_token(struct contexthub_ipc_info *ipc)
@@ -82,6 +144,9 @@ static void contexthub_put_token(struct contexthub_ipc_info *ipc)
 {
 	atomic_dec(&ipc->in_use_ipc);
 }
+#if IS_ENABLED(CONFIG_SENSORS_SSP)
+EXPORT_SYMBOL_GPL(contexthub_put_token);
+#endif
 
 /* host interface functions */
 int contexthub_is_run(struct contexthub_ipc_info *ipc)
@@ -1040,9 +1105,9 @@ out:
 	__pm_relax(ipc->ws_reset);
 	atomic_dec(&ipc->in_reset);
 	mutex_unlock(&reset_mutex);
-#ifdef CONFIG_SENSORS_SSP
-	if (!ret) {
-		ssp_platform_start_refrsh_task(ipc->ssp_data);
+#if IS_ENABLED(CONFIG_SENSORS_SSP)
+	if (!ret && g_ssp_ops && g_ssp_ops->start_refresh_task && ipc->ssp_data) {
+		g_ssp_ops->start_refresh_task(ipc->ssp_data);
 	}
 #endif
 	return ret;
@@ -1055,15 +1120,19 @@ int contexthub_download_image(struct contexthub_ipc_info *ipc, enum ipc_region r
 
 	dev_info(ipc->dev, "%s: enter for bl:%d\n", __func__, reg == IPC_REG_BL);
 	if (reg == IPC_REG_BL)
-#ifdef CONFIG_SENSORS_SSP
+#if IS_ENABLED(CONFIG_SENSORS_SSP)
 		ret = request_firmware(&entry, SSP_BOOTLOADER_FILE, ipc->dev);
 #else
 		ret = request_firmware(&entry, "bl.unchecked.bin", ipc->dev);
 #endif
 	else if (reg == IPC_REG_OS)
 	{
-#ifdef CONFIG_SENSORS_SSP
-		ret = ssp_download_firmware(ipc->ssp_data, ipc->dev, ipc_get_base(reg));
+#if IS_ENABLED(CONFIG_SENSORS_SSP)
+		if (!g_ssp_ops || !g_ssp_ops->download_firmware || !ipc->ssp_data) {
+			dev_warn(ipc->dev, "%s: ssp not registered yet\n", __func__);
+			return -EPROBE_DEFER;
+		}
+		ret = g_ssp_ops->download_firmware(ipc->ssp_data, ipc->dev, ipc_get_base(reg));
 		return ret;
 #else
 		dev_info(ipc->dev, "%s: download %s\n", __func__, ipc->os_name);
@@ -1103,14 +1172,15 @@ static void handle_irq(struct contexthub_ipc_info *ipc, enum irq_evt_chub evt)
 		break;
 	default:
 		if (evt < IRQ_EVT_CH_MAX) {
-#ifdef CONFIG_SENSORS_SSP
+#if IS_ENABLED(CONFIG_SENSORS_SSP)
 			int size = 0;
 			char rx_buf[PACKET_SIZE_MAX] = {0,};
 			void *raw_rx_buf = 0;
  			raw_rx_buf = ipc_read_data(IPC_DATA_C2A, &size);
  			if (size > 0 && raw_rx_buf) {
 				memcpy_fromio(rx_buf, (void *)raw_rx_buf, size);
-				ssp_handle_recv_packet(ipc->ssp_data, rx_buf, size);
+				if (g_ssp_ops && g_ssp_ops->handle_recv_packet && ipc->ssp_data)
+					g_ssp_ops->handle_recv_packet(ipc->ssp_data, rx_buf, size);
 			}
 			else {
 				dev_err(ipc->dev, "%s: invalid comm (%d %x)\n", __func__, size, raw_rx_buf);
@@ -1219,7 +1289,7 @@ static irqreturn_t contexthub_irq_wdt_handler(int irq, void *data)
 }
 #endif
 
-#if defined(CONFIG_SENSORS_SSP)
+#if IS_ENABLED(CONFIG_SENSORS_SSP)
 static int contexthub_cmgp_gpio_init(struct device *dev)
 {
 	struct device_node *node = dev->of_node;
@@ -1423,7 +1493,7 @@ static int contexthub_ipc_hw_init(struct platform_device *pdev,
 	}
 
 	/* request irq handler */
-#if defined(CONFIG_SENSORS_SSP)
+#if IS_ENABLED(CONFIG_SENSORS_SSP)
 	ret = devm_request_threaded_irq(dev, chub->irq_mailbox, NULL, contexthub_irq_handler,
 			       IRQF_ONESHOT, dev_name(dev), chub);
 #else
@@ -1577,7 +1647,7 @@ static int contexthub_ipc_hw_init(struct platform_device *pdev,
 			return -ENODEV;
 		dev_info(&pdev->dev, "clk_name: %s enable\n", __clk_get_name(clk));
 	}
-#if defined(CONFIG_SENSORS_SSP)
+#if IS_ENABLED(CONFIG_SENSORS_SSP)
 	ret = contexthub_cmgp_gpio_init(&pdev->dev);
 	if(ret) {
 		dev_err(&pdev->dev, "[nanohub] contexthub_cmgp_gpio_init failed\n");
@@ -1595,11 +1665,11 @@ static ssize_t chub_poweron(struct device *dev,
 	struct contexthub_ipc_info *ipc = dev_get_drvdata(dev);
 	int ret = contexthub_poweron(ipc);
 
-#ifdef CONFIG_SENSORS_SSP
+#if IS_ENABLED(CONFIG_SENSORS_SSP)
 	if (ret < 0) {
 		dev_err(dev, "poweron failed %d\n", ret);
-	} else {
-		ssp_platform_start_refrsh_task(ipc->ssp_data);
+	} else if (g_ssp_ops && g_ssp_ops->start_refresh_task && ipc->ssp_data) {
+		g_ssp_ops->start_refresh_task(ipc->ssp_data);
 	}
 #endif
 	return ret < 0 ? ret : count;
@@ -1684,15 +1754,13 @@ static int contexthub_ipc_probe(struct platform_device *pdev)
 	chub->pdata->mailbox_client = chub;
 	chub->data->irq1 = IRQ_EVT_A2C_WAKEUP;
 	chub->data->irq2 = 0;
-#elif defined(CONFIG_SENSORS_SSP)
-	chub->ssp_data = ssp_device_probe(&pdev->dev);
-	if(IS_ERR(chub->ssp_data)) {
-		dev_err(chub->dev, "[nanohub] ssp_probe failed \n");
-		return PTR_ERR(chub->ssp_data);
-	}
-
-	ssp_platform_init(chub->ssp_data, chub);
-	ssp_set_firmware_name(chub->ssp_data, chub->os_name);
+#elif IS_ENABLED(CONFIG_SENSORS_SSP)
+	chub->dev = &pdev->dev;
+	mutex_lock(&ssp_ops_lock);
+	g_chub_ipc = chub;
+	if (g_ssp_ops)
+		chub_init_ssp_locked(chub, g_ssp_ops);
+	mutex_unlock(&ssp_ops_lock);
 #endif
 	atomic_set(&chub->in_use_ipc, 0);
 	atomic_set(&chub->chub_status, CHUB_ST_NO_POWER);
@@ -1739,8 +1807,15 @@ static void contexthub_ipc_remove(struct platform_device *pdev)
 
 	wakeup_source_unregister(chub->ws_reset);
 
-#ifdef CONFIG_SENSORS_SSP
-	ssp_device_remove(chub->ssp_data);
+#if IS_ENABLED(CONFIG_SENSORS_SSP)
+	mutex_lock(&ssp_ops_lock);
+	if (chub->ssp_data && g_ssp_ops && g_ssp_ops->remove) {
+		g_ssp_ops->remove(chub->ssp_data);
+		chub->ssp_data = NULL;
+	}
+	if (g_chub_ipc == chub)
+		g_chub_ipc = NULL;
+	mutex_unlock(&ssp_ops_lock);
 #endif
 }
 
@@ -1819,8 +1894,9 @@ static int contexthub_prepare(struct device *dev)
     pr_info("%s\n", __func__);
     ipc_hw_write_shared_reg(AP, MAILBOX_REQUEST_AP_PREPARE, SR_3);
     ipc_hw_gen_interrupt(AP, IRQ_EVT_CHUB_ALIVE);
-#ifdef CONFIG_SENSORS_SSP
-	ssp_device_suspend(ipc->ssp_data);
+#if IS_ENABLED(CONFIG_SENSORS_SSP)
+	if (g_ssp_ops && g_ssp_ops->suspend && ipc->ssp_data)
+		g_ssp_ops->suspend(ipc->ssp_data);
 #endif
 
 	return 0;
@@ -1837,8 +1913,9 @@ static void contexthub_complete(struct device *dev)
 	disable_irq(ipc->irq_mailbox);
     contexthub_alive_noirq(ipc, MAILBOX_REQUEST_AP_COMPLETE);
 	enable_irq(ipc->irq_mailbox);
-#ifdef CONFIG_SENSORS_SSP
-	ssp_device_resume(ipc->ssp_data);
+#if IS_ENABLED(CONFIG_SENSORS_SSP)
+	if (g_ssp_ops && g_ssp_ops->resume && ipc->ssp_data)
+		g_ssp_ops->resume(ipc->ssp_data);
 #endif
 
 	return;
@@ -1885,3 +1962,8 @@ module_exit(nanohub_mailbox_cleanup);
 MODULE_LICENSE("GPL v2");
 MODULE_DESCRIPTION("Exynos contexthub mailbox Driver");
 MODULE_AUTHOR("Boojin Kim <boojin.kim@samsung.com>");
+
+EXPORT_SYMBOL_GPL(contexthub_ipc_read);
+EXPORT_SYMBOL_GPL(contexthub_ipc_write);
+EXPORT_SYMBOL_GPL(contexthub_ipc_write_event);
+EXPORT_SYMBOL_GPL(contexthub_reset);

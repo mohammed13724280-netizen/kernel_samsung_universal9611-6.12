@@ -358,6 +358,7 @@ struct fimc_is_device_sensor {
 	u32						fcount;
 	u32						line_fcount;
 	u32						instant_cnt;
+	u32						last_instant_fcount;
 	int						instant_ret;
 	wait_queue_head_t				instant_wait;
 	struct work_struct				instant_work;

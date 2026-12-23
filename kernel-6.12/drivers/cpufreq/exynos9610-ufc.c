@@ -208,12 +208,11 @@ static ssize_t ufc_store_min_limit(const char *buf, size_t count,
 		}
 
 		if (set_max) {
-			unsigned int qos = d->max_freq;
-
-			if (d->user_default_qos)
-				qos = d->user_default_qos;
-
-			ufc_set_min_req(d, wo_boost, qos);
+			if (wo_boost) {
+				ufc_set_min_req(d, wo_boost, 0);
+				continue;
+			}
+			ufc_set_min_req(d, wo_boost, d->user_default_qos ?: d->min_freq);
 			continue;
 		}
 

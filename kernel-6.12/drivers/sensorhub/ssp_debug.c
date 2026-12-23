@@ -28,7 +28,7 @@
 #include "ssp_cmd_define.h"
 
 /* define */
-#define SSP_DEBUG_TIMER_SEC     (5 * HZ)
+#define SSP_DEBUG_TIMER_SEC     (60 * HZ)
 #define LIMIT_TIMEOUT_CNT       1
 #define LIMIT_COMFAIL_CNT		3
 

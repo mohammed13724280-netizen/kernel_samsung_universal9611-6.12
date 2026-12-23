@@ -1098,6 +1098,7 @@ err_kthread:
 	mutex_destroy(&ddata->vib_mutex);
 	return ret;
 }
+EXPORT_SYMBOL_GPL(sec_vibrator_register);
 
 int sec_vibrator_unregister(struct sec_vibrator_drvdata *ddata)
 {

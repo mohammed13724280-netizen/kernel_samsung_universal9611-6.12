@@ -61,7 +61,7 @@ int fps_resume_set(void) {
 
 	if (fpsensor_goto_suspend) {
 		fpsensor_goto_suspend = 0;
-#if !defined(CONFIG_TZDEV)
+#if !IS_ENABLED(CONFIG_TZDEV)
 		ret = exynos_smc(MC_FC_FP_PM_RESUME, 0, 0, 0);
 		pr_info("etspi %s : smc ret = %d\n", __func__, ret);
 #endif
@@ -276,7 +276,7 @@ static void etspi_power_control(struct etspi_data *etspi, int status)
 		usleep_range(12000, 12050);
 	} else if (status == 0) {
 #if defined(ENABLE_SENSORS_FPRINT_SECURE)
-#if !defined(CONFIG_TZDEV)
+#if !IS_ENABLED(CONFIG_TZDEV)
 		pr_info("%s: cs_set smc ret = %d\n", __func__,
 			exynos_smc(MC_FC_FP_CS_SET, 0, 0, 0));
 #endif
@@ -1694,7 +1694,7 @@ static void etspi_remove(struct spi_device *spi)
 static int etspi_pm_suspend(struct device *dev)
 {
 #if defined(ENABLE_SENSORS_FPRINT_SECURE)
-#if !defined(CONFIG_TZDEV)
+#if !IS_ENABLED(CONFIG_TZDEV)
 	int ret = 0;
 #endif
 #endif
@@ -1709,14 +1709,14 @@ static int etspi_pm_suspend(struct device *dev)
 
 		if (!g_data->ldo_enabled) {
 #if defined(ENABLE_SENSORS_FPRINT_SECURE)
-#if !defined(CONFIG_TZDEV)
+#if !IS_ENABLED(CONFIG_TZDEV)
 			ret = exynos_smc(MC_FC_FP_PM_SUSPEND, 0, 0, 0);
 			pr_info("%s: suspend smc ret = %d\n", __func__, ret);
 #endif
 #endif
 		} else {
 #if defined(ENABLE_SENSORS_FPRINT_SECURE)
-#if !defined(CONFIG_TZDEV)
+#if !IS_ENABLED(CONFIG_TZDEV)
 			ret = exynos_smc(MC_FC_FP_PM_SUSPEND_CS_HIGH, 0, 0, 0);
 			pr_info("%s: suspend_cs_high smc ret = %d\n",
 				__func__, ret);

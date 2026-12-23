@@ -65,7 +65,7 @@ static const struct codec_reg_val e4_reg_inits[] = {
 static unsigned int rt5510_codec_io_read(struct snd_soc_component *codec,
 					 unsigned int reg)
 {
-#ifdef CONFIG_RT_REGMAP
+#if IS_ENABLED(CONFIG_RT_REGMAP)
 	struct rt5510_chip *chip = snd_soc_component_get_drvdata(codec);
 	u8 reg_addr = RT5510_GET_ADDR(reg), reg_size = RT5510_GET_SIZE(reg);
 	struct rt_reg_data rrd = {0};
@@ -107,7 +107,7 @@ static unsigned int rt5510_codec_io_read(struct snd_soc_component *codec,
 static int rt5510_codec_io_write(struct snd_soc_component *codec,
 				 unsigned int reg, unsigned int data)
 {
-#ifdef CONFIG_RT_REGMAP
+#if IS_ENABLED(CONFIG_RT_REGMAP)
 	struct rt5510_chip *chip = snd_soc_component_get_drvdata(codec);
 	u8 reg_addr = RT5510_GET_ADDR(reg), reg_size = RT5510_GET_SIZE(reg);
 	struct rt_reg_data rrd = {0};
@@ -258,7 +258,7 @@ int rt5510_codec_trigger_param_write(struct rt5510_chip *chip,
 	while (i < size) {
 		dev_dbg(codec->dev, "[%02x] [%02x] -> [%02x]\n",
 			data[i], data[i + 1], *(data + i + 2));
-#ifdef CONFIG_RT_REGMAP
+#if IS_ENABLED(CONFIG_RT_REGMAP)
 		ret = rt_regmap_block_write(chip->regmap, data[i],
 					    data[i + 1], data + i + 2);
 #else
@@ -306,7 +306,7 @@ static int rt5510_codec_probe(struct snd_soc_component *codec)
 		dev_err(codec->dev, "create param device fail\n");
 		return ret;
 	}
-#ifdef CONFIG_SND_RICHTEK_SPM
+#if IS_ENABLED(CONFIG_SND_RICHTEK_SPM)
 	/* internal use for calibration */
 	ret = snd_soc_component_read(codec, RT5510_REG_CALI_T0);
 	if (ret < 0)
@@ -370,7 +370,7 @@ static int rt5510_codec_classd_event(struct snd_soc_dapm_widget *w,
 			dev_err(codec->dev, "enable voltage sensing fail\n");
 			return ret;
 		}
-#ifdef CONFIG_SND_RICHTEK_SPM
+#if IS_ENABLED(CONFIG_SND_RICHTEK_SPM)
 		ret = richtek_spm_classdev_trigger_ampon(&chip->richtek_spm);
 		if (ret < 0)
 			dev_err(codec->dev, "trigger spm device ampon fail\n");
@@ -379,7 +379,7 @@ static int rt5510_codec_classd_event(struct snd_soc_dapm_widget *w,
 		break;
 	case SND_SOC_DAPM_PRE_PMD:
 		dev_info(codec->dev, "rt5510 amp off\n");
-#ifdef CONFIG_SND_RICHTEK_SPM
+#if IS_ENABLED(CONFIG_SND_RICHTEK_SPM)
 		ret = richtek_spm_classdev_trigger_ampoff(&chip->richtek_spm);
 		if (ret < 0)
 			dev_err(codec->dev, "trigger spm device ampoff fail\n");
@@ -859,7 +859,30 @@ static struct i2c_driver rt5510_i2c_driver = {
 	.remove = rt5510_i2c_remove,
 	.id_table = rt5510_i2c_id,
 };
-module_i2c_driver(rt5510_i2c_driver);
+extern int rt5510_param_driver_register(void);
+extern void rt5510_param_driver_unregister(void);
+
+static int __init rt5510_module_init(void)
+{
+	int ret;
+
+	ret = rt5510_param_driver_register();
+	if (ret)
+		return ret;
+	ret = i2c_add_driver(&rt5510_i2c_driver);
+	if (ret)
+		rt5510_param_driver_unregister();
+	return ret;
+}
+
+static void __exit rt5510_module_exit(void)
+{
+	i2c_del_driver(&rt5510_i2c_driver);
+	rt5510_param_driver_unregister();
+}
+
+module_init(rt5510_module_init);
+module_exit(rt5510_module_exit);
 
 MODULE_AUTHOR("CY_Huang <cy_huang@richtek.com>");
 MODULE_DESCRIPTION("RT5510 SPKAMP Driver");

@@ -548,9 +548,12 @@ static ssize_t set_make_command(struct device *dev,
 	if (strlen(buf) == 0)
 		return size;
 
+	char *dup_str_orig;
+
 	input_str = kzalloc(strlen(buf) + 1, GFP_KERNEL);
 	memcpy(input_str, buf, strlen(buf));
 	dup_str = kstrdup(input_str, GFP_KERNEL);
+	dup_str_orig = dup_str;
 
 	while (((tmp = strsep(&dup_str, " ")) != NULL)) {
 		switch (index) {
@@ -598,14 +601,15 @@ static ssize_t set_make_command(struct device *dev,
 
 	if (ret < 0) {
 		ssp_errf("ssp_send_command failed");
-		return -EIO;
+		size = -EIO;
+		goto exit;
 	}
 
 exit:
 	if (send_buf != NULL)
 		kfree(send_buf);
 
-	kfree(dup_str);
+	kfree(dup_str_orig);
 	kfree(input_str);
 
 	return size;

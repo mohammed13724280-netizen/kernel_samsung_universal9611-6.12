@@ -154,10 +154,9 @@ static int write_file_contents(struct file *fp, struct fimc_is_binary *bin)
 		count = min_t(ssize_t, PAGE_SIZE, bin->size - pos);
 		ret = kernel_write(fp, buf, count, &pos);
 		if (ret > 0) {
-			pos += ret;
 			buf += ret;
 		} else {
-			break;
+			return ret < 0 ? ret : -EIO;
 		}
 	} while (pos < bin->size);
 

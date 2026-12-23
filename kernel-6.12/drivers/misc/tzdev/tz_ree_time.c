@@ -82,7 +82,11 @@ out:
 	return ret;
 }
 
+#ifdef MODULE
+int __init tz_ree_time_init(void)
+#else
 static int __init tz_ree_time_init(void)
+#endif
 {
 	ree_time_kthread = kthread_run(tz_ree_time_kthread, NULL, "ree_time");
 	if (IS_ERR(ree_time_kthread))
@@ -96,5 +100,7 @@ static void __init tz_ree_time_fini(void)
 	kthread_stop(ree_time_kthread);
 }
 
+#ifndef MODULE
 module_init(tz_ree_time_init);
 module_exit(tz_ree_time_fini);
+#endif

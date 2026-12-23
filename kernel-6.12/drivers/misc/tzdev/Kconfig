@@ -1,5 +1,5 @@
 menuconfig TZDEV
-	bool "Samsung TZ Based Secure OS Support"
+	tristate "Samsung TZ Based Secure OS Support"
 	default n
 	depends on ARM || ARM64
 	help

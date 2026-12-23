@@ -164,8 +164,14 @@ static void scsc_bt_qos_work(struct work_struct *data)
 					pm_qos_cluster1_freq_min);
 }
 
+static struct platform_driver scsc_bt_qos_driver;
+
 void scsc_bt_qos_init(void)
 {
+	int err = platform_driver_register(&scsc_bt_qos_driver);
+	if (err)
+		SCSC_TAG_WARNING(BT_COMMON, "scsc_bt_qos_driver register failed (%d)\n", err);
+
 	exynos_pm_qos_add_request(&qos_service.pm_qos_int,
 				  PM_QOS_DEVICE_THROUGHPUT,
 				  pm_qos_int_value);
@@ -202,6 +208,7 @@ void scsc_bt_qos_deinit(void)
 		cpufreq_cpu_put(qos_service.cl1_policy);
 		qos_service.cl1_policy = NULL;
 	}
+	platform_driver_unregister(&scsc_bt_qos_driver);
 }
 
 static int scsc_bt_qos_probe(struct platform_device *pdev)
@@ -239,4 +246,3 @@ static struct platform_driver scsc_bt_qos_driver = {
 		.of_match_table = scsc_bt_qos_match,
 	}
 };
-module_platform_driver(scsc_bt_qos_driver);

@@ -406,7 +406,11 @@ void iosm_event_bh(struct mem_link_device *mld, u16 cmd)
 	queue_work(iosm_wq, &mld->iosm_w);
 }
 
+#ifdef MODULE
+int iosm_init(void)
+#else
 static int __init iosm_init(void)
+#endif
 {
 	iosm_wq = create_singlethread_workqueue("iosm_wq");
 	if (!iosm_wq) {
@@ -419,12 +423,20 @@ static int __init iosm_init(void)
 			(long)sizeof(struct iosm_msg), (long)IOSM_NUM_ELEMENTS);
 	return 0;
 }
+#ifndef MODULE
 module_init(iosm_init);
+#endif
 
+#ifdef MODULE
+void iosm_exit(void)
+#else
 static void __exit iosm_exit(void)
+#endif
 {
 	destroy_workqueue(iosm_wq);
 }
+#ifndef MODULE
 module_exit(iosm_exit);
+#endif
 
 #endif

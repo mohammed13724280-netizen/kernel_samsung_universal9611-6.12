@@ -23,6 +23,24 @@ struct ssp_data;
 
 #define SSP_BOOTLOADER_FILE     "sensorhub/shub_bl.fw"
 
+struct ssp_ops {
+	void *(*probe)(struct device *dev);
+	void (*remove)(void *ssp_data);
+	void (*suspend)(void *ssp_data);
+	void (*resume)(void *ssp_data);
+	void (*platform_init)(void *ssp_data, void *ipc);
+	void (*set_firmware_name)(void *ssp_data, const char *fw_name);
+	void (*start_refresh_task)(void *ssp_data);
+	int (*download_firmware)(void *ssp_data, struct device *dev, void *addr);
+	void (*handle_recv_packet)(void *ssp_data, char *buf, int len);
+	void (*dump_write_file)(void *ssp_data, void *dump_data, int dump_size, int err_type);
+};
+
+int chub_register_ssp_ops(const struct ssp_ops *ops);
+void chub_unregister_ssp_ops(const struct ssp_ops *ops);
+int ssp_platform_register_ops(void);
+void ssp_platform_unregister_ops(void);
+
 void *ssp_device_probe(struct device *);
 void ssp_device_remove(void *ssp_data);
 void ssp_device_suspend(void *ssp_data);

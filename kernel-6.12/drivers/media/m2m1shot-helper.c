@@ -72,6 +72,7 @@ int m2m1shot_dma_addr_map(struct device *dev,
 
 	return 0;
 }
+EXPORT_SYMBOL_GPL(m2m1shot_dma_addr_map);
 
 void m2m1shot_dma_addr_unmap(struct device *dev,
 			struct m2m1shot_buffer_dma *buf, int plane_idx)
@@ -80,6 +81,7 @@ void m2m1shot_dma_addr_unmap(struct device *dev,
 
 	plane->dma_addr = 0;
 }
+EXPORT_SYMBOL_GPL(m2m1shot_dma_addr_unmap);
 
 void m2m1shot_sync_for_device(struct device *dev,
 			      struct m2m1shot_buffer_plane_dma *plane,

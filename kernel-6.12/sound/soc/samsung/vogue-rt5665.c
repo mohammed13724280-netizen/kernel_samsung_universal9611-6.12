@@ -45,7 +45,7 @@
 #define RT5665_CODEC_MAX	22
 #define RT5665_AUX_MAX		2
 
-#if defined(CONFIG_SND_SOC_RT5510)
+#if IS_ENABLED(CONFIG_SND_SOC_RT5510)
 #define RT5510_DAI_ID		18
 #endif
 
@@ -361,7 +361,7 @@ static int exynos9610_late_probe(struct snd_soc_card *card)
 	static const int uaif_ids[] = { 0, 1, 2, 4 };
 	int i;
 	struct rt5665_drvdata *drvdata = snd_soc_card_get_drvdata(card);
-#if defined(CONFIG_SND_SOC_RT5510)
+#if IS_ENABLED(CONFIG_SND_SOC_RT5510)
 	struct snd_soc_component *spk_amp;
 	struct snd_soc_dai *aif2_dai;
 #endif
@@ -374,7 +374,7 @@ static int exynos9610_late_probe(struct snd_soc_card *card)
 	aif1_dai = snd_soc_rtd_to_codec(exynos9610_get_rtd(card, RT5665_DAI_ID), 0);
 	codec = aif1_dai->component;
 
-#if defined(CONFIG_SND_SOC_RT5510)
+#if IS_ENABLED(CONFIG_SND_SOC_RT5510)
 	aif2_dai = snd_soc_rtd_to_codec(exynos9610_get_rtd(card, RT5510_DAI_ID), 0);
 	spk_amp = aif2_dai->component;
 #endif
@@ -398,7 +398,7 @@ static int exynos9610_late_probe(struct snd_soc_card *card)
 	snd_soc_dapm_ignore_suspend(snd_soc_component_get_dapm(codec), "AIF1_1 Capture");
 	snd_soc_dapm_sync(snd_soc_component_get_dapm(codec));
 
-#if defined(CONFIG_SND_SOC_RT5510)
+#if IS_ENABLED(CONFIG_SND_SOC_RT5510)
 	snd_soc_dapm_ignore_suspend(snd_soc_component_get_dapm(spk_amp), "aif_playback");
 	snd_soc_dapm_ignore_suspend(snd_soc_component_get_dapm(spk_amp), "aif_capture");
 	snd_soc_dapm_sync(snd_soc_component_get_dapm(spk_amp));

@@ -892,7 +892,7 @@ static void samsung_abox_if_remove(struct platform_device *pdev)
 	dev_dbg(dev, "%s\n", __func__);
 }
 
-static struct platform_driver samsung_abox_if_driver = {
+struct platform_driver samsung_abox_if_driver = {
 	.probe  = samsung_abox_if_probe,
 	.remove = samsung_abox_if_remove,
 	.driver = {
@@ -902,7 +902,9 @@ static struct platform_driver samsung_abox_if_driver = {
 	},
 };
 
+#ifndef MODULE
 module_platform_driver(samsung_abox_if_driver);
+#endif
 
 int abox_if_hw_params_fixup_by_dai(struct snd_soc_dai *dai,
 		struct snd_pcm_hw_params *params, int stream)

@@ -21,7 +21,7 @@
 
 #include "rt5510.h"
 
-#ifdef CONFIG_RT_REGMAP
+#if IS_ENABLED(CONFIG_RT_REGMAP)
 #define RT5510_REG_DECL(_addr, _reg_type, _mask_...)	\
 static unsigned char rt_writable_mask_##_addr[RT5510_GET_SIZE(_addr)] = _mask_;\
 static struct rt_register rt_register_##_addr = {\

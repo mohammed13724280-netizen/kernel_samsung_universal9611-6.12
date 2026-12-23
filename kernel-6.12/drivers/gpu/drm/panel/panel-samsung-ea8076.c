@@ -20,6 +20,7 @@ struct ea8076_panel {
 	struct gpio_descs *enable_gpios;
 	struct gpio_desc *reset_gpio;
 	bool handoff;
+	bool enabled;
 };
 
 static inline struct ea8076_panel *to_ea8076_panel(struct drm_panel *panel)
@@ -114,9 +115,6 @@ static int ea8076_init_sequence(struct ea8076_panel *ctx)
 	if (ret)
 		return ret;
 
-	ret = ea8076_dcs_write_seq(dsi, 0xf0, 0xa5, 0xa5);
-	if (ret)
-		return ret;
 	ret = ea8076_dcs_write_seq(dsi, 0xfc, 0xa5, 0xa5);
 	if (ret)
 		return ret;
@@ -132,9 +130,6 @@ static int ea8076_init_sequence(struct ea8076_panel *ctx)
 	if (ret)
 		return ret;
 
-	ret = ea8076_dcs_write_seq(dsi, 0xf0, 0x5a, 0x5a);
-	if (ret)
-		return ret;
 	ret = ea8076_dcs_write_seq(dsi, MIPI_DCS_SET_TEAR_ON, 0x00, 0x00);
 	if (ret)
 		return ret;
@@ -208,8 +203,12 @@ static int ea8076_prepare(struct drm_panel *panel)
 static int ea8076_enable(struct drm_panel *panel)
 {
 	struct ea8076_panel *ctx = to_ea8076_panel(panel);
+	int ret;
 
-	return ea8076_dcs_write_seq(ctx->dsi, MIPI_DCS_SET_DISPLAY_ON);
+	ret = ea8076_dcs_write_seq(ctx->dsi, MIPI_DCS_SET_DISPLAY_ON);
+	if (!ret)
+		ctx->enabled = true;
+	return ret;
 }
 
 static int ea8076_disable(struct drm_panel *panel)
@@ -218,6 +217,7 @@ static int ea8076_disable(struct drm_panel *panel)
 	int ret;
 
 	ctx->handoff = false;
+	ctx->enabled = false;
 	ret = ea8076_dcs_write_seq(ctx->dsi, MIPI_DCS_SET_DISPLAY_OFF);
 	if (ret)
 		return ret;
@@ -234,6 +234,7 @@ static int ea8076_unprepare(struct drm_panel *panel)
 	struct ea8076_panel *ctx = to_ea8076_panel(panel);
 
 	ctx->handoff = false;
+	ctx->enabled = false;
 	if (ctx->reset_gpio) {
 		gpiod_set_value_cansleep(ctx->reset_gpio, 1);
 		usleep_range(10000, 11000);
@@ -324,9 +325,13 @@ static const u16 ea8076_m31_brightness_table[256] = {
 static int ea8076_bl_update_status(struct backlight_device *bl)
 {
 	struct mipi_dsi_device *dsi = bl_get_data(bl);
+	struct ea8076_panel *ctx = mipi_dsi_get_drvdata(dsi);
 	u16 level = bl->props.brightness;
 	u16 val;
 	u8 payload[3];
+
+	if (!ctx || !ctx->enabled)
+		return 0;
 
 	if (backlight_is_blank(bl)) {
 		val = 0;

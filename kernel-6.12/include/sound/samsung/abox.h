@@ -17,7 +17,7 @@
 #include <sound/soc.h>
 #include <sound/samsung/abox_ipc.h>
 
-#ifdef CONFIG_SND_SOC_SAMSUNG_AUDIO
+#if IS_ENABLED(CONFIG_SND_SOC_SAMSUNG_AUDIO)
 #define CHANGE_DEV_PRINT
 #include <sound/samsung/sec_audio_debug.h>
 #endif
@@ -32,7 +32,7 @@
 typedef irqreturn_t (*abox_irq_handler_t)(int ipc_id, void *dev_id,
 		ABOX_IPC_MSG *msg);
 
-#ifdef CONFIG_SND_SOC_SAMSUNG_ABOX
+#if IS_ENABLED(CONFIG_SND_SOC_SAMSUNG_ABOX)
 /**
  * Check ABOX is on
  * @return		true if A-Box is on, false on otherwise
@@ -199,7 +199,7 @@ static inline int abox_hw_params_fixup_helper(struct snd_soc_pcm_runtime *rtd,
 }
 
 static inline int abox_iommu_map(struct device *dev, unsigned long iova,
-		phys_addr_t addr, size_t bytes, void *addr)
+		phys_addr_t addr, size_t bytes, void *area)
 {
 	return -ENODEV;
 }

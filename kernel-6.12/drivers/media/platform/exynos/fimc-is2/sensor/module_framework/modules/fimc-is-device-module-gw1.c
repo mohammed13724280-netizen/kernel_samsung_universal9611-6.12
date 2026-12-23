@@ -433,7 +433,11 @@ static struct platform_driver sensor_module_gw1_driver = {
 	}
 };
 
+#ifdef MODULE
+int __init fimc_is_sensor_module_gw1_init(void)
+#else
 static int __init fimc_is_sensor_module_gw1_init(void)
+#endif
 {
 	int ret;
 
@@ -444,5 +448,7 @@ static int __init fimc_is_sensor_module_gw1_init(void)
 
 	return ret;
 }
+#ifndef MODULE
 late_initcall(fimc_is_sensor_module_gw1_init);
+#endif
 

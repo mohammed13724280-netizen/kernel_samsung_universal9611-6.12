@@ -195,7 +195,7 @@ static const struct file_operations abox_dump_auto_stop_fops = {
 	.write = abox_dump_auto_stop_write,
 };
 
-static int __init samsung_abox_dump_late_initcall(void)
+int __init samsung_abox_dump_late_initcall(void)
 {
 	pr_info("%s\n", __func__);
 
@@ -206,7 +206,9 @@ static int __init samsung_abox_dump_late_initcall(void)
 
 	return 0;
 }
+#ifndef MODULE
 late_initcall(samsung_abox_dump_late_initcall);
+#endif
 
 static struct snd_soc_dai_link_component abox_dump_cpus[BUFFER_MAX];
 static struct snd_soc_dai_link_component abox_dump_codecs[BUFFER_MAX];
@@ -649,7 +651,7 @@ static const struct platform_device_id samsung_abox_dump_driver_ids[] = {
 };
 MODULE_DEVICE_TABLE(platform, samsung_abox_dump_driver_ids);
 
-static struct platform_driver samsung_abox_dump_driver = {
+struct platform_driver samsung_abox_dump_driver = {
 	.probe  = samsung_abox_dump_probe,
 	.remove = samsung_abox_dump_remove,
 	.driver = {
@@ -659,7 +661,9 @@ static struct platform_driver samsung_abox_dump_driver = {
 	.id_table = samsung_abox_dump_driver_ids,
 };
 
+#ifndef MODULE
 module_platform_driver(samsung_abox_dump_driver);
+#endif
 
 /* Module information */
 MODULE_AUTHOR("Gyeongtaek Lee, <gt82.lee@samsung.com>");

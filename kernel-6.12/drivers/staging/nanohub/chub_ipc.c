@@ -84,6 +84,7 @@ inline void *ipc_get_base(enum ipc_region area)
 {
 	return ipc_addr[area].base;
 }
+EXPORT_SYMBOL_GPL(ipc_get_base);
 
 inline u32 ipc_get_offset(enum ipc_region area)
 {
@@ -104,6 +105,7 @@ u32 ipc_get_chub_mem_size(void)
 {
 	return ipc_addr[IPC_REG_DUMP].offset;
 }
+EXPORT_SYMBOL_GPL(ipc_get_chub_mem_size);
 
 void ipc_set_chub_clk(u32 clk)
 {

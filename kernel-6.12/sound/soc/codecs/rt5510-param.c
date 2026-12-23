@@ -429,4 +429,12 @@ static struct platform_driver rt5510_param_driver = {
 	.remove = rt5510_param_remove,
 	.id_table = rt5510_param_pdev_id,
 };
-module_platform_driver(rt5510_param_driver);
+int rt5510_param_driver_register(void)
+{
+	return platform_driver_register(&rt5510_param_driver);
+}
+
+void rt5510_param_driver_unregister(void)
+{
+	platform_driver_unregister(&rt5510_param_driver);
+}

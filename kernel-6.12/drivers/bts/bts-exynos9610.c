@@ -10,6 +10,7 @@
 #include <linux/io.h>
 #include <linux/kernel.h>
 #include <linux/init.h>
+#include <linux/module.h>
 #include <linux/dma-mapping.h>
 #include <soc/samsung/exynos_pm_qos.h>
 #include <linux/suspend.h>
@@ -1287,6 +1288,7 @@ void bts_update_scen(enum bts_scen_type scen, unsigned int val)
 		break;
 	}
 }
+EXPORT_SYMBOL_GPL(bts_update_scen);
 
 static void scen_chaining(enum bts_scen_type scen)
 {
@@ -1443,6 +1445,7 @@ unsigned int bts_calc_bw(enum bts_bw_type type, void *data)
 
 	return bw;
 }
+EXPORT_SYMBOL_GPL(bts_calc_bw);
 
 void bts_update_bw(enum bts_bw_type type, struct bts_bw bw)
 {
@@ -1481,6 +1484,7 @@ void bts_update_bw(enum bts_bw_type type, struct bts_bw bw)
 
 	mutex_unlock(&media_mutex);
 }
+EXPORT_SYMBOL_GPL(bts_update_bw);
 
 static void bts_initialize_domains(void)
 {
@@ -3452,4 +3456,5 @@ err_drex:
 
 	return ret;
 }
-arch_initcall(exynos_bts_init);
+module_init(exynos_bts_init);
+MODULE_LICENSE("GPL");

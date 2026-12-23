@@ -1034,7 +1034,7 @@ struct fimc_is_lib_timer {
 	ulong data;
 };
 
-static void fimc_is_lib_timer_cb(struct timer_list *t)
+static __nocfi void fimc_is_lib_timer_cb(struct timer_list *t)
 {
 	struct fimc_is_lib_timer *lt = from_timer(lt, t, timer);
 
@@ -1223,7 +1223,7 @@ int fimc_is_register_interrupt(struct hwip_intr_handler info)
 	return ret;
 }
 
-int fimc_is_unregister_interrupt(u32 intr_id, u32 chain_id)
+__nocfi int fimc_is_unregister_interrupt(u32 intr_id, u32 chain_id)
 {
 	struct fimc_is_lib_support *lib = &gPtr_lib_support;
 	struct hwip_intr_handler *pHandler;
@@ -1281,7 +1281,7 @@ int fimc_is_unregister_interrupt(u32 intr_id, u32 chain_id)
 	return ret;
 }
 
-static irqreturn_t  fimc_is_general_interrupt_isr (int irq, void *data)
+static __nocfi irqreturn_t  fimc_is_general_interrupt_isr (int irq, void *data)
 {
 	struct general_intr_handler *intr_handler = (struct general_intr_handler *)data;
 
@@ -1537,7 +1537,7 @@ void fimc_is_usleep(ulong usec)
 	usleep_range(usec, usec + (usec >> 2));
 }
 
-void fimc_is_udelay(ulong usec)
+__nocfi void fimc_is_udelay(ulong usec)
 {
 	udelay(usec);
 }
@@ -1592,7 +1592,7 @@ ulong get_reg_addr(u32 id)
 	return reg_addr;
 }
 
-static void lib_task_work(struct kthread_work *work)
+static __nocfi void lib_task_work(struct kthread_work *work)
 {
 	struct fimc_is_task_work *cur_work;
 
@@ -2404,7 +2404,7 @@ int fimc_is_memory_attribute_rox(struct fimc_is_memory_attribute *attribute)
 #define INDEX_ISP_BIN	1
 #define INDEX_CDH_BIN	2
 static bool cdh_loaded = false;
-int fimc_is_load_ddk_bin(int loadType)
+__nocfi int fimc_is_load_ddk_bin(int loadType)
 {
 	int ret = 0;
 	char bin_type[4] = {0};
@@ -2667,7 +2667,7 @@ fail:
 #endif
 }
 
-int fimc_is_load_rta_bin(int loadType)
+__nocfi int fimc_is_load_rta_bin(int loadType)
 {
 	int ret = 0;
 #ifdef USE_RTA_BINARY

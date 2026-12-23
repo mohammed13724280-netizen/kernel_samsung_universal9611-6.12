@@ -228,22 +228,26 @@ unsigned shm_get_vss_base(void)
 {
 	return shm_get_phys_base() + shm_get_cp_size();
 }
+EXPORT_SYMBOL_GPL(shm_get_vss_base);
 
 unsigned shm_get_vss_size(void)
 {
 	return pdata.vss_size;
 }
+EXPORT_SYMBOL_GPL(shm_get_vss_size);
 
 unsigned shm_get_vparam_base(void)
 {
 	return shm_get_phys_base() + shm_get_cp_size() + shm_get_vss_size() +
 			shm_get_ipc_rgn_size() +shm_get_zmb_size();
 }
+EXPORT_SYMBOL_GPL(shm_get_vparam_base);
 
 unsigned shm_get_vparam_size(void)
 {
 	return pdata.vparam_size;
 }
+EXPORT_SYMBOL_GPL(shm_get_vparam_size);
 
 unsigned shm_get_acpm_size(void)
 {
@@ -398,6 +402,7 @@ void __iomem *shm_get_vss_region(void)
 
 	return pdata.v_vss;
 }
+EXPORT_SYMBOL_GPL(shm_get_vss_region);
 
 #define VSS_MAGIC_OFFSET 0x500000
 void clean_vss_magic_code(void)
@@ -768,3 +773,20 @@ module_platform_driver(shmem_driver);
 MODULE_DESCRIPTION("");
 MODULE_AUTHOR("");
 MODULE_LICENSE("GPL");
+
+EXPORT_SYMBOL_GPL(clean_vss_magic_code);
+EXPORT_SYMBOL_GPL(shm_get_acpm_region);
+EXPORT_SYMBOL_GPL(shm_get_acpm_size);
+EXPORT_SYMBOL_GPL(shm_get_boot_region);
+EXPORT_SYMBOL_GPL(shm_get_boot_size);
+EXPORT_SYMBOL_GPL(shm_get_cplog_flag);
+EXPORT_SYMBOL_GPL(shm_get_cplog_region);
+EXPORT_SYMBOL_GPL(shm_get_cplog_size);
+EXPORT_SYMBOL_GPL(shm_get_ipc_region);
+EXPORT_SYMBOL_GPL(shm_get_ipc_rgn_size);
+EXPORT_SYMBOL_GPL(shm_get_phys_base);
+EXPORT_SYMBOL_GPL(shm_get_phys_size);
+EXPORT_SYMBOL_GPL(shm_get_security_param2);
+EXPORT_SYMBOL_GPL(shm_get_security_param3);
+EXPORT_SYMBOL_GPL(shm_get_use_cp_memory_map_flag);
+EXPORT_SYMBOL_GPL(shm_release_regions);

@@ -293,7 +293,7 @@ static const struct of_device_id samsung_abox_gic_of_match[] = {
 };
 MODULE_DEVICE_TABLE(of, samsung_abox_gic_of_match);
 
-static struct platform_driver samsung_abox_gic_driver = {
+struct platform_driver samsung_abox_gic_driver = {
 	.probe  = samsung_abox_gic_probe,
 	.remove = samsung_abox_gic_remove,
 	.driver = {
@@ -303,7 +303,9 @@ static struct platform_driver samsung_abox_gic_driver = {
 	},
 };
 
+#ifndef MODULE
 module_platform_driver(samsung_abox_gic_driver);
+#endif
 
 /* Module information */
 MODULE_AUTHOR("Gyeongtaek Lee, <gt82.lee@samsung.com>");

@@ -162,6 +162,7 @@ int sensor_cis_set_registers_addr8(struct v4l2_subdev *subdev, const u32 *regs, 
 	struct i2c_client *client;
 	int index_str = 0, index_next = 0;
 	int burst_num = 1;
+	int timeout_cnt = 0;
 	u16 *addr_str = NULL;
 
 	FIMC_BUG(!subdev);
@@ -200,6 +201,12 @@ int sensor_cis_set_registers_addr8(struct v4l2_subdev *subdev, const u32 *regs, 
 			if (ret < 0) {
 				err("fimc_is_sensor_write16_burst fail, ret(%d), addr(%#x), data(%#x)",
 						ret, regs[i + I2C_ADDR], regs[i + I2C_DATA]);
+				if (ret == -ETIMEDOUT && ++timeout_cnt >= 3) {
+					err("aborting sensor reg init after %d consecutive I2C timeouts", timeout_cnt);
+					goto p_err;
+				}
+			} else {
+				timeout_cnt = 0;
 			}
 			burst_num = 1;
 			break;
@@ -212,12 +219,24 @@ int sensor_cis_set_registers_addr8(struct v4l2_subdev *subdev, const u32 *regs, 
 				if (ret < 0) {
 					err("fimc_is_sensor_write8 fail, ret(%d), addr(%#x), data(%#x)",
 							ret, regs[i + I2C_ADDR], regs[i + I2C_DATA]);
+					if (ret == -ETIMEDOUT && ++timeout_cnt >= 3) {
+						err("aborting sensor reg init after %d consecutive I2C timeouts", timeout_cnt);
+						goto p_err;
+					}
+				} else {
+					timeout_cnt = 0;
 				}
 			} else if (regs[i + I2C_BYTE] == 0x2) {
 				ret = fimc_is_sensor_write16(client, regs[i + I2C_ADDR], regs[i + I2C_DATA]);
 				if (ret < 0) {
 					err("fimc_is_sensor_write16 fail, ret(%d), addr(%#x), data(%#x)",
 						ret, regs[i + I2C_ADDR], regs[i + I2C_DATA]);
+					if (ret == -ETIMEDOUT && ++timeout_cnt >= 3) {
+						err("aborting sensor reg init after %d consecutive I2C timeouts", timeout_cnt);
+						goto p_err;
+					}
+				} else {
+					timeout_cnt = 0;
 				}
 			}
 		}
@@ -405,6 +424,7 @@ int sensor_cis_wait_streamoff(struct v4l2_subdev *subdev)
 	struct i2c_client *client;
 	cis_shared_data *cis_data;
 	u32 wait_cnt = 0, time_out_cnt = 250;
+	u32 timeout_cnt = 0;
 	u8 sensor_fcount = 0;
 
 	FIMC_BUG(!subdev);
@@ -434,8 +454,11 @@ int sensor_cis_wait_streamoff(struct v4l2_subdev *subdev)
 	ret = fimc_is_sensor_read8(client, 0x0005, &sensor_fcount);
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
-	if (ret < 0)
+	if (ret < 0) {
 		err("i2c transfer fail addr(%x), val(%x), ret = %d\n", 0x0005, sensor_fcount, ret);
+		if (ret == -ETIMEDOUT)
+			timeout_cnt++;
+	}
 
 	/*
 	 * Read sensor frame counter (sensor_fcount address = 0x0005)
@@ -445,8 +468,16 @@ int sensor_cis_wait_streamoff(struct v4l2_subdev *subdev)
 		I2C_MUTEX_LOCK(cis->i2c_lock);
 		ret = fimc_is_sensor_read8(client, 0x0005, &sensor_fcount);
 		I2C_MUTEX_UNLOCK(cis->i2c_lock);
-		if (ret < 0)
+		if (ret < 0) {
 			err("i2c transfer fail addr(%x), val(%x), ret = %d\n", 0x0005, sensor_fcount, ret);
+			if (ret == -ETIMEDOUT && ++timeout_cnt >= 3) {
+				err("[MOD:D:%d] %s, aborting after %d consecutive I2C timeouts",
+						cis->id, __func__, timeout_cnt);
+				goto p_err;
+			}
+		} else {
+			timeout_cnt = 0;
+		}
 
 		usleep_range(CIS_STREAM_OFF_WAIT_TIME, CIS_STREAM_OFF_WAIT_TIME);
 		wait_cnt++;
@@ -477,6 +508,7 @@ int sensor_cis_wait_streamon(struct v4l2_subdev *subdev)
 	struct i2c_client *client;
 	cis_shared_data *cis_data;
 	u32 wait_cnt = 0, time_out_cnt = 250;
+	u32 timeout_cnt = 0;
 	u8 sensor_fcount = 0;
 
 	FIMC_BUG(!subdev);
@@ -503,8 +535,11 @@ int sensor_cis_wait_streamon(struct v4l2_subdev *subdev)
 	}
 
 	ret = fimc_is_sensor_read8(client, 0x0005, &sensor_fcount);
-	if (ret < 0)
+	if (ret < 0) {
 	    err("i2c transfer fail addr(%x), val(%x), ret = %d\n", 0x0005, sensor_fcount, ret);
+	    if (ret == -ETIMEDOUT)
+		timeout_cnt++;
+	}
 
 	/*
 	 * Read sensor frame counter (sensor_fcount address = 0x0005)
@@ -515,8 +550,16 @@ int sensor_cis_wait_streamon(struct v4l2_subdev *subdev)
 		wait_cnt++;
 
 		ret = fimc_is_sensor_read8(client, 0x0005, &sensor_fcount);
-		if (ret < 0)
+		if (ret < 0) {
 		    err("i2c transfer fail addr(%x), val(%x), ret = %d\n", 0x0005, sensor_fcount, ret);
+		    if (ret == -ETIMEDOUT && ++timeout_cnt >= 3) {
+			err("[MOD:D:%d] %s, aborting after %d consecutive I2C timeouts",
+				cis->id, __func__, timeout_cnt);
+			goto p_err;
+		    }
+		} else {
+		    timeout_cnt = 0;
+		}
 
 		if (wait_cnt >= time_out_cnt) {
 			err("[MOD:D:%d] %s, Don't sensor stream on and time out, wait_limit(%d) > time_out(%d), sensor_fcount(%d)",

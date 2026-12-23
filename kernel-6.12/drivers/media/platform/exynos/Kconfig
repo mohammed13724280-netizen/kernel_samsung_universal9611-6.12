@@ -12,7 +12,7 @@ source "drivers/media/platform/exynos/camera-pp/Kconfig"
 source "drivers/media/platform/exynos/fimc-is2/Kconfig"
 
 config VIDEO_EXYNOS_SCALER
-	bool "Exynos Scaler (MSCL) Driver"
+	tristate "Exynos Scaler (MSCL) Driver"
 	depends on VIDEO_EXYNOS
 	select V4L2_MEM2MEM_DEV
 	select VIDEOBUF2_DMA_SG
@@ -21,7 +21,7 @@ config VIDEO_EXYNOS_SCALER
 	  This is a v4l2/m2m1shot driver for Exynos Scaler (MSCL) device.
 
 config VIDEO_EXYNOS_SMFC
-	bool "Exynos Still MFC(H/W JPEG CODEC) Driver"
+	tristate "Exynos Still MFC(H/W JPEG CODEC) Driver"
 	depends on VIDEO_EXYNOS
 	depends on HAS_DMA
 	select V4L2_MEM2MEM_DEV

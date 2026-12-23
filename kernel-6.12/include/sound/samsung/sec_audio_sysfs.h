@@ -15,7 +15,7 @@ struct sec_audio_sysfs_data {
 	int (*get_antenna_state)(void);
 };
 
-#ifdef CONFIG_SND_SOC_SAMSUNG_AUDIO
+#if IS_ENABLED(CONFIG_SND_SOC_SAMSUNG_AUDIO)
 int audio_register_jack_select_cb(int (*set_jack) (int));
 int audio_register_jack_state_cb(int (*jack_status) (void));
 int audio_register_key_state_cb(int (*key_state) (void));

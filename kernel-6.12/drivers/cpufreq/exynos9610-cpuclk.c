@@ -258,6 +258,7 @@ static bool cpucl_pll_start(struct exynos9610_cpucl *c, u32 pmsk)
 {
 	void __iomem *con0 = c->base + c->pll_con0;
 	u32 val;
+	int i;
 
 	writel(FIELD_GET(PLL_P_MASK, pmsk) * CPUCL_PLL_LOCK_CYCLES,
 	       c->base + CPUCL_PLL_LOCKTIME);
@@ -267,7 +268,11 @@ static bool cpucl_pll_start(struct exynos9610_cpucl *c, u32 pmsk)
 	val |= pmsk | PLL_OUT_SEL | PLL_ENABLE;
 	writel(val, con0);
 
-	udelay(CPUCL_PLL_LOCK_UDELAY);
+	for (i = 0; i < 100; i++) {
+		if (readl(con0) & PLL_STABLE)
+			break;
+		udelay(10);
+	}
 
 	return (readl(con0) & (PLL_M_MASK | PLL_P_MASK | PLL_S_MASK |
 			       PLL_ENABLE | PLL_OUT_SEL)) ==
@@ -303,8 +308,10 @@ static int cpucl_relock(struct exynos9610_cpucl *c, unsigned long hz)
 	if (ret)
 		return ret;
 
-	if (!(readl(mux) & MUX_PLL_SEL))
+	if (!(readl(mux) & MUX_PLL_SEL)) {
+		cpucl_mux_restore(c, mux);
 		return -EIO;
+	}
 	udelay(5);
 
 	ok = cpucl_pll_set(c, new_con0);
@@ -610,7 +617,7 @@ static int cpucl_asv_group(unsigned int cluster)
 	word = readl(efuse);
 	iounmap(efuse);
 
-	if (cluster == 0) {
+	if (cluster == 1) {
 		grp = FIELD_GET(GENMASK(3, 0), word);
 		modify = FIELD_GET(CPUCL_ASV_MODIFY_MASK, word);
 	} else {
@@ -618,8 +625,11 @@ static int cpucl_asv_group(unsigned int cluster)
 		modify = FIELD_GET(GENMASK(23, 20), word);
 	}
 
-	if (modify > 7)
-		return -ERANGE;
+	if (modify > 7) {
+		int smod = (int)modify - 16;
+
+		return max(0, (int)grp + smod);
+	}
 
 	return grp + modify;
 }
@@ -761,58 +771,15 @@ out_free:
 
 static int cpucl_build_table(struct exynos9610_cpucl *c)
 {
-	unsigned int count = 0, i, j;
-	unsigned long *rates;
-	u32 cur;
-	int ret = 0;
-
-	rates = kcalloc(17, sizeof(*rates), GFP_KERNEL);
-	if (!rates)
+	c->table = kcalloc(2, sizeof(*c->table), GFP_KERNEL);
+	if (!c->table)
 		return -ENOMEM;
 
-	cur = c->orig_con0;
-	for (i = 1; i <= 10; i++) {
-		unsigned long hz = c->boot_hz / 10 * i;
-		u32 con0 = cpucl_rate_to_con0(c, hz, cur);
+	c->table[0].frequency = c->boot_hz / 1000;
+	c->table[0].driver_data = 0;
+	c->table[1].frequency = CPUFREQ_TABLE_END;
 
-		if (!con0)
-			continue;
-		hz = cpucl_pll_rate(con0);
-		if (hz > c->boot_hz)
-			continue;
-
-		for (j = 0; j < count; j++)
-			if (rates[j] == hz)
-				break;
-		if (j == count)
-			rates[count++] = hz;
-	}
-
-	c->table = kcalloc(count + 1, sizeof(*c->table), GFP_KERNEL);
-	if (!c->table) {
-		ret = -ENOMEM;
-		goto out;
-	}
-
-	for (i = 0; i < count; i++) {
-		unsigned long min = ULONG_MAX;
-		unsigned int idx = 0, k;
-
-		for (k = 0; k < count; k++) {
-			if (rates[k] < min) {
-				min = rates[k];
-				idx = k;
-			}
-		}
-		c->table[i].frequency = min / 1000;
-		c->table[i].driver_data = i;
-		rates[idx] = ULONG_MAX;
-	}
-	c->table[count].frequency = CPUFREQ_TABLE_END;
-
-out:
-	kfree(rates);
-	return ret;
+	return 0;
 }
 
 static struct exynos9610_cpucl *cpucl_for_cpu(unsigned int cpu)

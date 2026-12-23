@@ -275,7 +275,11 @@ static struct attribute_group sec_audio_codec_attr_group = {
 	.attrs = sec_audio_codec_attr,
 };
 
+#ifdef MODULE
+int __init sec_audio_sysfs_init(void)
+#else
 static int __init sec_audio_sysfs_init(void)
+#endif
 {
 	int ret = 0;
 
@@ -342,9 +346,34 @@ err_alloc:
 
 	return ret;
 }
-subsys_initcall(sec_audio_sysfs_init);
+#if defined(MODULE) && !defined(CONFIG_SND_SOC_SAMSUNG_ABOX_MODULE)
+extern int sec_audio_debug_init(void);
+extern void sec_audio_debug_exit(void);
+static void __exit sec_audio_sysfs_exit(void);
+static int __init sec_audio_module_init(void)
+{
+	int ret = sec_audio_debug_init();
 
+	if (ret)
+		return ret;
+	return sec_audio_sysfs_init();
+}
+static void __exit sec_audio_module_exit(void)
+{
+	sec_audio_sysfs_exit();
+	sec_audio_debug_exit();
+}
+module_init(sec_audio_module_init);
+module_exit(sec_audio_module_exit);
+#elif !defined(MODULE)
+subsys_initcall(sec_audio_sysfs_init);
+#endif
+
+#ifdef MODULE
+void __exit sec_audio_sysfs_exit(void)
+#else
 static void __exit sec_audio_sysfs_exit(void)
+#endif
 {
 	if (audio_data->codec_dev) {
 		sysfs_remove_group(&audio_data->codec_dev->kobj,
@@ -363,7 +392,9 @@ static void __exit sec_audio_sysfs_exit(void)
 
 	kfree(audio_data);
 }
+#ifndef MODULE
 module_exit(sec_audio_sysfs_exit);
+#endif
 
 MODULE_DESCRIPTION("Samsung Electronics Audio SYSFS driver");
 MODULE_LICENSE("GPL");

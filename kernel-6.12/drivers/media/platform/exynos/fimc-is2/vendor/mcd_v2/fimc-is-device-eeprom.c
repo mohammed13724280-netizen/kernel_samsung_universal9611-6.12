@@ -193,18 +193,28 @@ static struct i2c_driver sensor_eeprom_driver = {
 	.id_table = sensor_eeprom_idt
 };
 
+#ifdef MODULE
+int __init sensor_eeprom_load(void)
+#else
 static int __init sensor_eeprom_load(void)
+#endif
 {
         return i2c_add_driver(&sensor_eeprom_driver);
 }
 
+#ifdef MODULE
+void __exit sensor_eeprom_unload(void)
+#else
 static void __exit sensor_eeprom_unload(void)
+#endif
 {
         i2c_del_driver(&sensor_eeprom_driver);
 }
 
+#ifndef MODULE
 module_init(sensor_eeprom_load);
 module_exit(sensor_eeprom_unload);
+#endif
 
 MODULE_AUTHOR("Kyoungho Yun");
 MODULE_DESCRIPTION("Camera eeprom driver");

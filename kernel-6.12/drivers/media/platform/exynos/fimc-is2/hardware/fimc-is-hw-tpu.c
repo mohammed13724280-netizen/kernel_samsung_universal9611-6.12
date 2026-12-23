@@ -15,7 +15,7 @@
 
 extern struct fimc_is_lib_support gPtr_lib_support;
 
-static int fimc_is_hw_tpu_open(struct fimc_is_hw_ip *hw_ip, u32 instance,
+static __nocfi int fimc_is_hw_tpu_open(struct fimc_is_hw_ip *hw_ip, u32 instance,
 	struct fimc_is_group *group)
 {
 	int ret = 0;

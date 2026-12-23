@@ -496,7 +496,7 @@ int fimc_is_sensor_write8_sequential(struct i2c_client *client,
 		goto p_err;
 	}
 
-	wbuf = kzalloc((2 + (num * 2)), GFP_KERNEL);
+	wbuf = kzalloc((2 + num), GFP_KERNEL);
 	if (!wbuf) {
 		pr_err("failed to alloc buffer for burst i2c\n");
 		ret = -ENODEV;

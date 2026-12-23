@@ -2866,7 +2866,11 @@ static struct i2c_driver sensor_cis_imx616_driver = {
 	.id_table = sensor_cis_imx616_idt
 };
 
+#ifdef MODULE
+int __init sensor_cis_imx616_init(void)
+#else
 static int __init sensor_cis_imx616_init(void)
+#endif
 {
 	int ret;
 
@@ -2877,4 +2881,6 @@ static int __init sensor_cis_imx616_init(void)
 
 	return ret;
 }
+#ifndef MODULE
 late_initcall_sync(sensor_cis_imx616_init);
+#endif

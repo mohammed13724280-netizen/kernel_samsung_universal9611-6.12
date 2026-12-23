@@ -189,12 +189,18 @@ static struct smp_hotplug_thread tz_kthread_pool_smp_hotplug = {
 	.thread_comm = "tz_worker_thread/%u",
 };
 
+#ifdef MODULE
+__init int tz_kthread_pool_init(void)
+#else
 static __init int tz_kthread_pool_init(void)
+#endif
 {
 	return smpboot_register_percpu_thread(&tz_kthread_pool_smp_hotplug);
 }
 
+#ifndef MODULE
 early_initcall(tz_kthread_pool_init);
+#endif
 
 void tz_kthread_pool_fini(void)
 {

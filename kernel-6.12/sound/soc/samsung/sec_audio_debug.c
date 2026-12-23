@@ -202,6 +202,7 @@ void adev_err(struct device *dev, const char *fmt, ...)
 	dev_printk(KERN_ERR, dev, "%s", temp_buf);
 	sec_audio_log(3, "%s", temp_buf);
 }
+EXPORT_SYMBOL_GPL(adev_err);
 
 void adev_warn(struct device *dev, const char *fmt, ...)
 {
@@ -215,6 +216,7 @@ void adev_warn(struct device *dev, const char *fmt, ...)
 	dev_printk(KERN_WARNING, dev, "%s", temp_buf);
 	sec_audio_log(4, "%s", temp_buf);
 }
+EXPORT_SYMBOL_GPL(adev_warn);
 
 void adev_info(struct device *dev, const char *fmt, ...)
 {
@@ -228,6 +230,7 @@ void adev_info(struct device *dev, const char *fmt, ...)
 	dev_printk(KERN_INFO, dev, "%s", temp_buf);
 	sec_audio_log(6, "%s", temp_buf);
 }
+EXPORT_SYMBOL_GPL(adev_info);
 
 void adev_dbg(struct device *dev, const char *fmt, ...)
 {
@@ -241,6 +244,7 @@ void adev_dbg(struct device *dev, const char *fmt, ...)
 	dev_printk(KERN_DEBUG, dev, "%s", temp_buf);
 	sec_audio_log(7, "%s", temp_buf);
 }
+EXPORT_SYMBOL_GPL(adev_dbg);
 
 static int get_debug_buffer_switch(struct snd_kcontrol *kcontrol,
 					struct snd_ctl_elem_value *ucontrol)
@@ -525,7 +529,11 @@ void sec_audio_pmlog(int level, const char *fmt, ...)
 }
 EXPORT_SYMBOL_GPL(sec_audio_pmlog);
 
+#ifdef MODULE
+int __init sec_audio_debug_init(void)
+#else
 static int __init sec_audio_debug_init(void)
+#endif
 {
 	struct sec_audio_debug_data *data;
 	struct sec_audio_log_data *log_data;
@@ -625,11 +633,13 @@ static int __init sec_audio_debug_init(void)
 	return 0;
 
 err_pmlog_data:
+	free_sec_audio_log(p_debug_pmlog_data);
 	kfree_const(p_debug_pmlog_data->name);
 	kfree(p_debug_pmlog_data);
 	p_debug_pmlog_data = NULL;
 
 err_bootlog_data:
+	free_sec_audio_log(p_debug_bootlog_data);
 	kfree_const(p_debug_bootlog_data->name);
 	kfree(p_debug_bootlog_data);
 	p_debug_bootlog_data = NULL;
@@ -648,9 +658,15 @@ err_data:
 
 	return ret;
 }
+#ifndef MODULE
 early_initcall(sec_audio_debug_init);
+#endif
 
+#ifdef MODULE
+void __exit sec_audio_debug_exit(void)
+#else
 static void __exit sec_audio_debug_exit(void)
+#endif
 {
 	if (p_debug_pmlog_data->sz_log_buff)
 		free_sec_audio_log(p_debug_pmlog_data);
@@ -681,6 +697,8 @@ static void __exit sec_audio_debug_exit(void)
 	kfree(p_debug_data);
 	p_debug_data = NULL;
 }
+#ifndef MODULE
 module_exit(sec_audio_debug_exit);
+#endif
 MODULE_DESCRIPTION("Samsung Electronics Audio Debug driver");
 MODULE_LICENSE("GPL");

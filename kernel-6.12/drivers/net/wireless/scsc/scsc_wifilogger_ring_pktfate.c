@@ -58,8 +58,11 @@ static ssize_t dfs_read_fates(struct file *filp, char __user *ubuf,
 	}
 	SCSC_TAG_DEBUG(WLOG, "Ring '%s'...asked for %d fates....GOT %d\n",
 		       rto->r->st.name, n_requested_fates, n_provided_fates);
-	if (copy_to_user(ubuf, srcbuf, got_sz))
+	if (copy_to_user(ubuf, srcbuf, got_sz)) {
+		vfree(srcbuf);
 		return -EFAULT;
+	}
+	vfree(srcbuf);
 	*f_pos += got_sz;
 
 	return got_sz;

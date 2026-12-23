@@ -686,7 +686,7 @@ static const struct i2c_device_id actuator_dw9817_idt[] = {
 	{},
 };
 
-static struct i2c_driver actuator_dw9817_driver = {
+struct i2c_driver actuator_dw9817_driver = {
 	.driver = {
 		.name	= ACTUATOR_NAME,
 		.owner	= THIS_MODULE,
@@ -696,4 +696,6 @@ static struct i2c_driver actuator_dw9817_driver = {
 	.remove	= sensor_dw9817_actuator_remove,
 	.id_table = actuator_dw9817_idt
 };
+#ifndef MODULE
 module_i2c_driver(actuator_dw9817_driver);
+#endif

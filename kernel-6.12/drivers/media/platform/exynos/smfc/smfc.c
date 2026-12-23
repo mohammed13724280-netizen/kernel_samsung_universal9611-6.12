@@ -52,6 +52,7 @@ int exynos_smfc_wait_done(bool enable_hwfc)
 
 	return 0;
 }
+EXPORT_SYMBOL_GPL(exynos_smfc_wait_done);
 
 static void __exynos_smfc_wakeup_done_waiters(struct smfc_ctx *ctx)
 {

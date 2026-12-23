@@ -65,7 +65,7 @@ static const struct exynos9610_df_desc exynos9610_df_descs[] = {
 		.acpm_id = ACPM_DVFS_ID_MIF,
 		.qos_min_class = PM_QOS_BUS_THROUGHPUT,
 		.qos_max_class = PM_QOS_BUS_THROUGHPUT_MAX,
-		.default_khz = 419000,
+		.default_khz = 676000,
 		.suspend_khz = 419000,
 		.freqs_khz = mif_freqs_khz,
 		.num_freqs = ARRAY_SIZE(mif_freqs_khz),
@@ -124,9 +124,21 @@ static const struct exynos9610_df_desc exynos9610_df_descs[] = {
 
 static struct exynos_pm_qos_request int_mif_skew_qos;
 static struct exynos_pm_qos_request mif_int_qos;
+static struct exynos_pm_qos_request boot_mif_qos;
+static struct exynos_pm_qos_request boot_int_qos;
 static unsigned long cur_int_mif_floor;
 static unsigned long cur_mif_int_floor;
 static bool df_suspended;
+
+static void exynos9610_df_boot_release(struct work_struct *work)
+{
+	if (exynos_pm_qos_request_active(&boot_mif_qos))
+		exynos_pm_qos_update_request(&boot_mif_qos, 0);
+	if (exynos_pm_qos_request_active(&boot_int_qos))
+		exynos_pm_qos_update_request(&boot_int_qos, 0);
+	pr_info("exynos9610-devfreq: released 40s MIF/INT boot floor\n");
+}
+static DECLARE_DELAYED_WORK(boot_qos_work, exynos9610_df_boot_release);
 
 static int exynos9610_df_target(struct device *dev, unsigned long *freq,
 				u32 flags)
@@ -174,14 +186,16 @@ static int exynos9610_df_target(struct device *dev, unsigned long *freq,
 	    exynos_pm_qos_request_active(&int_mif_skew_qos)) {
 		unsigned long mif_floor = 0;
 
-		if (freq_khz >= 667000)
-			mif_floor = 1352000;
-		else if (freq_khz >= 533000)
-			mif_floor = 1014000;
-		else if (freq_khz >= 400000)
-			mif_floor = 845000;
-		if (mif_floor != cur_int_mif_floor) {
-			cur_int_mif_floor = mif_floor;
+		if (freq_khz > READ_ONCE(cur_mif_int_floor)) {
+			if (freq_khz >= 667000)
+				mif_floor = 1352000;
+			else if (freq_khz >= 533000)
+				mif_floor = 1014000;
+			else if (freq_khz >= 400000)
+				mif_floor = 845000;
+		}
+		if (mif_floor != READ_ONCE(cur_int_mif_floor)) {
+			WRITE_ONCE(cur_int_mif_floor, mif_floor);
 			exynos_pm_qos_update_request(&int_mif_skew_qos, mif_floor);
 		}
 	}
@@ -200,8 +214,8 @@ static int exynos9610_df_target(struct device *dev, unsigned long *freq,
 			int_floor = 333000;
 		else if (freq_khz >= 845000)
 			int_floor = 200000;
-		if (int_floor != cur_mif_int_floor) {
-			cur_mif_int_floor = int_floor;
+		if (int_floor != READ_ONCE(cur_mif_int_floor)) {
+			WRITE_ONCE(cur_mif_int_floor, int_floor);
 			exynos_pm_qos_update_request(&mif_int_qos, int_floor);
 		}
 	}
@@ -231,15 +245,8 @@ static void exynos9610_df_qos_work(struct work_struct *work)
 	}
 }
 
-static int exynos9610_df_qos_nb(struct notifier_block *nb,
-				unsigned long val, void *v)
+static void exynos9610_df_qos_notify(struct exynos9610_df_dev *edev)
 {
-	struct exynos9610_df_dev *edev;
-
-	edev = container_of(nb, struct exynos9610_df_dev, nb_min);
-	if (edev->nb_min.notifier_call != nb->notifier_call || &edev->nb_min != nb)
-		edev = container_of(nb, struct exynos9610_df_dev, nb_max);
-
 	if (!READ_ONCE(df_suspended) && edev->df) {
 		unsigned long qos_min = exynos_pm_qos_request(edev->desc->qos_min_class);
 		unsigned long qos_max = exynos_pm_qos_request(edev->desc->qos_max_class);
@@ -251,7 +258,25 @@ static int exynos9610_df_qos_nb(struct notifier_block *nb,
 			mod_delayed_work(system_highpri_wq, &edev->qos_work,
 					 msecs_to_jiffies(10));
 	}
+}
 
+static int exynos9610_df_qos_nb_min(struct notifier_block *nb,
+				    unsigned long val, void *v)
+{
+	struct exynos9610_df_dev *edev =
+		container_of(nb, struct exynos9610_df_dev, nb_min);
+
+	exynos9610_df_qos_notify(edev);
+	return NOTIFY_OK;
+}
+
+static int exynos9610_df_qos_nb_max(struct notifier_block *nb,
+				    unsigned long val, void *v)
+{
+	struct exynos9610_df_dev *edev =
+		container_of(nb, struct exynos9610_df_dev, nb_max);
+
+	exynos9610_df_qos_notify(edev);
 	return NOTIFY_OK;
 }
 
@@ -272,8 +297,8 @@ static int exynos9610_df_probe(struct platform_device *pdev)
 	if (ret == -EPROBE_DEFER)
 		return -EPROBE_DEFER;
 	dev_info(&pdev->dev, "ACPM MIF set_init_freq(2093000): ret=%d\n", ret);
-	ret = exynos_acpm_dvfs_set_init_freq(ACPM_DVFS_ID_INT, 533000);
-	dev_info(&pdev->dev, "ACPM INT set_init_freq(533000): ret=%d\n", ret);
+	ret = exynos_acpm_dvfs_set_init_freq(ACPM_DVFS_ID_INT, 667000);
+	dev_info(&pdev->dev, "ACPM INT set_init_freq(667000): ret=%d\n", ret);
 
 	edevs = devm_kcalloc(&pdev->dev, ARRAY_SIZE(exynos9610_df_descs),
 			     sizeof(*edevs), GFP_KERNEL);
@@ -282,6 +307,9 @@ static int exynos9610_df_probe(struct platform_device *pdev)
 
 	exynos_pm_qos_add_request(&int_mif_skew_qos, PM_QOS_BUS_THROUGHPUT, 0);
 	exynos_pm_qos_add_request(&mif_int_qos, PM_QOS_DEVICE_THROUGHPUT, 0);
+	exynos_pm_qos_add_request(&boot_mif_qos, PM_QOS_BUS_THROUGHPUT, 2093000);
+	exynos_pm_qos_add_request(&boot_int_qos, PM_QOS_DEVICE_THROUGHPUT, 667000);
+	schedule_delayed_work(&boot_qos_work, msecs_to_jiffies(40000));
 
 	for (i = 0; i < ARRAY_SIZE(exynos9610_df_descs); i++) {
 		const struct exynos9610_df_desc *d = &exynos9610_df_descs[i];
@@ -304,7 +332,12 @@ static int exynos9610_df_probe(struct platform_device *pdev)
 		for (j = 0; j < d->num_freqs; j++)
 			dev_pm_opp_add(&edev->dev, d->freqs_khz[j] * 1000, 0);
 
-		edev->cur_khz = d->default_khz;
+		if (d->acpm_id == ACPM_DVFS_ID_MIF)
+			edev->cur_khz = 2093000;
+		else if (d->acpm_id == ACPM_DVFS_ID_INT)
+			edev->cur_khz = 667000;
+		else
+			edev->cur_khz = d->default_khz;
 
 		edev->profile.initial_freq = d->default_khz * 1000;
 		edev->profile.polling_ms = 0;
@@ -317,14 +350,17 @@ static int exynos9610_df_probe(struct platform_device *pdev)
 			dev_warn(&pdev->dev, "failed to register %s: %ld\n",
 				 d->name, PTR_ERR(edev->df));
 			edev->df = NULL;
+			device_unregister(&edev->dev);
 			continue;
 		}
 
 		INIT_DELAYED_WORK(&edev->qos_work, exynos9610_df_qos_work);
-		edev->nb_min.notifier_call = exynos9610_df_qos_nb;
-		edev->nb_max.notifier_call = exynos9610_df_qos_nb;
+		edev->nb_min.notifier_call = exynos9610_df_qos_nb_min;
+		edev->nb_max.notifier_call = exynos9610_df_qos_nb_max;
 		exynos_pm_qos_add_notifier(d->qos_min_class, &edev->nb_min);
 		exynos_pm_qos_add_notifier(d->qos_max_class, &edev->nb_max);
+		if (d->acpm_id == ACPM_DVFS_ID_MIF || d->acpm_id == ACPM_DVFS_ID_INT)
+			mod_delayed_work(system_highpri_wq, &edev->qos_work, 0);
 		edevs[i] = edev;
 	}
 
@@ -387,6 +423,8 @@ static int exynos9610_df_resume(struct device *dev)
 		     edevs[i]->desc->acpm_id == ACPM_DVFS_ID_INT))
 			exynos_acpm_dvfs_set_release(edevs[i]->desc->acpm_id,
 						     true);
+	}
+	for (i = 0; i < ARRAY_SIZE(exynos9610_df_descs); i++) {
 		if (edevs[i] && edevs[i]->df) {
 			mutex_lock(&edevs[i]->df->lock);
 			update_devfreq(edevs[i]->df);

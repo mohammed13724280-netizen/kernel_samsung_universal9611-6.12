@@ -40,7 +40,7 @@
 #include "fimc-is-regs.h"
 #include "fimc-is-err.h"
 
-#if defined(CONFIG_VIDEOBUF2_DMA_SG)
+#if IS_ENABLED(CONFIG_VIDEOBUF2_DMA_SG)
 struct vb2_dma_sg_buf {
 	struct device			*dev;
 	void				*vaddr;
@@ -733,7 +733,7 @@ int fimc_is_mem_init(struct fimc_is_mem *mem, struct platform_device *pdev)
 	if (pdev)
 		dma_coerce_mask_and_coherent(&pdev->dev, DMA_BIT_MASK(36));
 
-#if defined(CONFIG_VIDEOBUF2_DMA_SG)
+#if IS_ENABLED(CONFIG_VIDEOBUF2_DMA_SG)
 	mem->fimc_is_mem_ops = &fimc_is_mem_ops_ion;
 	mem->vb2_mem_ops = &vb2_dma_sg_memops;
 	mem->fimc_is_vb2_buf_ops = &is_vb2_buf_ops_dma_sg;

@@ -12,10 +12,10 @@
 static bool enabled = true;
 module_param(enabled, bool, 0644);
 
-static unsigned int duration_ms = 130;
+static unsigned int duration_ms = 80;
 module_param(duration_ms, uint, 0644);
 
-static unsigned int tail_duration_ms = 250;
+static unsigned int tail_duration_ms = 80;
 module_param(tail_duration_ms, uint, 0644);
 
 static unsigned int little_boost_khz = 806000;
@@ -24,7 +24,7 @@ module_param(little_boost_khz, uint, 0644);
 static unsigned int big_boost_khz = 1144000;
 module_param(big_boost_khz, uint, 0644);
 
-static unsigned int mif_boost_khz = 1014000;
+static unsigned int mif_boost_khz = 0;
 module_param(mif_boost_khz, uint, 0644);
 
 static struct freq_qos_request little_req;

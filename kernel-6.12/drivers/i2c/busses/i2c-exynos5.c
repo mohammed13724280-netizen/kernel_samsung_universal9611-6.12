@@ -204,6 +204,8 @@ struct exynos5_i2c {
 	/* Controller operating frequency */
 	unsigned int		op_clock;
 
+	bool			reset_before_trans;
+
 	/* Version of HS-I2C Hardware */
 	const struct exynos_hsi2c_variant *variant;
 };
@@ -321,12 +323,19 @@ static int exynos5_i2c_set_timing(struct exynos5_i2c *i2c, bool hs_timings)
 	 * In general case, we don't need to control timing_s1 and timing_s2.
 	 */
 	if (i2c->variant->hw == I2C_TYPE_EXYNOSAUTOV9) {
+		void __iomem *reg = i2c->regs +
+			(hs_timings ? HSI2C_TIMING_HS3 : HSI2C_TIMING_FS3);
+
+		if (!i2c->op_clock || clkin < 16 * i2c->op_clock) {
+			dev_err(i2c->dev, "%s clock set-up failed (clkin=%u op=%u)\n",
+				hs_timings ? "HS" : "FS", clkin, i2c->op_clock);
+			return -EINVAL;
+		}
 		div = ((clkin / (16 * i2c->op_clock)) - 1);
-		i2c_timing_s3 = div << 16;
-		if (hs_timings)
-			writel(i2c_timing_s3, i2c->regs + HSI2C_TIMING_HS3);
-		else
-			writel(i2c_timing_s3, i2c->regs + HSI2C_TIMING_FS3);
+		if (div > 0xff)
+			div = 0xff;
+		i2c_timing_s3 = (readl(reg) & ~0x00ff0000) | (div << 16);
+		writel(i2c_timing_s3, reg);
 
 		return 0;
 	}
@@ -475,6 +484,8 @@ static void exynos5_i2c_reset(struct exynos5_i2c *i2c)
 	i2c_ctl &= ~HSI2C_SW_RST;
 	writel(i2c_ctl, i2c->regs + HSI2C_CTL);
 
+	writel(readl(i2c->regs + HSI2C_INT_STATUS), i2c->regs + HSI2C_INT_STATUS);
+
 	/* We don't expect calculations to fail during the run */
 	exynos5_hsi2c_clock_setup(i2c);
 	/* Initialize the configure registers */
@@ -495,12 +506,17 @@ static irqreturn_t exynos5_i2c_irq(int irqno, void *dev_id)
 	unsigned char byte;
 	int len = 0;
 
-	i2c->state = -EINVAL;
-
 	spin_lock(&i2c->lock);
 
 	int_status = readl(i2c->regs + HSI2C_INT_STATUS);
 	writel(int_status, i2c->regs + HSI2C_INT_STATUS);
+
+	if (!i2c->msg) {
+		spin_unlock(&i2c->lock);
+		return IRQ_HANDLED;
+	}
+
+	i2c->state = -EINVAL;
 
 	/* handle interrupt related to the transfer status */
 	switch (i2c->variant->hw) {
@@ -663,6 +679,14 @@ static void exynos5_i2c_bus_check(struct exynos5_i2c *i2c)
 	if (i2c->variant->hw == I2C_TYPE_EXYNOS5)
 		return;
 
+	if (i2c->reset_before_trans &&
+	    (readl(i2c->regs + HSI2C_TRANS_STATUS) & HSI2C_MASTER_ST_MASK) ==
+	    HSI2C_MASTER_ST_ADDR1) {
+		dev_info(i2c->dev, "resetting stuck master before transfer\n");
+		exynos5_i2c_reset(i2c);
+		return;
+	}
+
 	/*
 	 * HSI2C_MASTER_ST_LOSE state (in Exynos7 and ExynosAutoV9 variants)
 	 * before transaction indicates that bus is stuck (SDA is low).
@@ -701,6 +725,8 @@ static void exynos5_i2c_message_start(struct exynos5_i2c *i2c, int stop)
 	u32 fifo_ctl;
 	unsigned long flags;
 	unsigned short trig_lvl;
+
+	exynos5_i2c_bus_check(i2c);
 
 	if (i2c->variant->hw == I2C_TYPE_EXYNOS5)
 		int_en |= HSI2C_INT_I2C;
@@ -742,8 +768,6 @@ static void exynos5_i2c_message_start(struct exynos5_i2c *i2c, int stop)
 	writel(fifo_ctl, i2c->regs + HSI2C_FIFO_CTL);
 	writel(i2c_ctl, i2c->regs + HSI2C_CTL);
 
-	exynos5_i2c_bus_check(i2c);
-
 	/*
 	 * Enable interrupts before starting the transfer so that we don't
 	 * miss any INT_I2C interrupts.
@@ -779,11 +803,13 @@ static int exynos5_i2c_xfer_msg(struct exynos5_i2c *i2c,
 			      struct i2c_msg *msgs, int stop)
 {
 	unsigned long time_left;
+	unsigned long flags;
 	int ret;
 
 	i2c->msg = msgs;
 	i2c->msg_ptr = 0;
 	i2c->trans_done = 0;
+	i2c->state = 0;
 
 	reinit_completion(&i2c->msg_complete);
 
@@ -796,10 +822,13 @@ static int exynos5_i2c_xfer_msg(struct exynos5_i2c *i2c,
 		time_left = exynos5_i2c_poll_irqs_timeout(i2c,
 							  EXYNOS5_I2C_TIMEOUT);
 
+	spin_lock_irqsave(&i2c->lock, flags);
 	if (time_left == 0)
 		ret = -ETIMEDOUT;
 	else
 		ret = i2c->state;
+	i2c->msg = NULL;
+	spin_unlock_irqrestore(&i2c->lock, flags);
 
 	/*
 	 * If this is the last message to be transfered (stop == 1)
@@ -810,9 +839,12 @@ static int exynos5_i2c_xfer_msg(struct exynos5_i2c *i2c,
 
 	if (ret < 0) {
 		exynos5_i2c_reset(i2c);
-		if (ret == -ETIMEDOUT)
+		if (ret == -ETIMEDOUT) {
+			if (i2c->variant->hw != I2C_TYPE_EXYNOS5)
+				exynos5_i2c_bus_recover(i2c);
 			dev_warn(i2c->dev, "%s timeout\n",
 				 (msgs->flags & I2C_M_RD) ? "rx" : "tx");
+		}
 	}
 
 	/* Return the state as in interrupt routine */
@@ -884,6 +916,9 @@ static int exynos5_i2c_probe(struct platform_device *pdev)
 
 	if (of_property_read_u32(np, "clock-frequency", &i2c->op_clock))
 		i2c->op_clock = I2C_MAX_STANDARD_MODE_FREQ;
+
+	i2c->reset_before_trans =
+		of_property_read_bool(np, "samsung,reset-before-trans");
 
 	strscpy(i2c->adap.name, "exynos5-i2c", sizeof(i2c->adap.name));
 	i2c->adap.owner   = THIS_MODULE;

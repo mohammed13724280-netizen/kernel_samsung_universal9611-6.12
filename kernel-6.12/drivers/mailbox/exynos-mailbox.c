@@ -57,8 +57,9 @@ struct exynos_mbox {
 	const struct exynos_mbox_soc_data *soc;
 	struct clk *pclk;
 	int irq;
-	u32 irq_status;
+	atomic_t irq_status;
 	u32 poll_mask;
+	spinlock_t lock;
 };
 
 static int exynos_mbox_send_data(struct mbox_chan *chan, void *data)
@@ -66,6 +67,7 @@ static int exynos_mbox_send_data(struct mbox_chan *chan, void *data)
 	struct device *dev = chan->mbox->dev;
 	struct exynos_mbox *exynos_mbox = dev_get_drvdata(dev);
 	struct exynos_mbox_msg *msg = data;
+	unsigned long flags;
 	u32 mask;
 
 	if (msg->chan_id >= exynos_mbox->mbox->num_chans) {
@@ -78,11 +80,13 @@ static int exynos_mbox_send_data(struct mbox_chan *chan, void *data)
 		return -EINVAL;
 	}
 
+	spin_lock_irqsave(&exynos_mbox->lock, flags);
 	mask = readl(exynos_mbox->regs + exynos_mbox->soc->intmr1);
 	if (!(exynos_mbox->poll_mask & BIT(msg->chan_id)) &&
 	    (mask & BIT(msg->chan_id)))
 		writel(mask & ~BIT(msg->chan_id),
 		       exynos_mbox->regs + exynos_mbox->soc->intmr1);
+	spin_unlock_irqrestore(&exynos_mbox->lock, flags);
 
 	if (exynos_mbox->soc->intgr0)
 		writel(BIT(msg->chan_id) << 16,
@@ -97,15 +101,17 @@ static int exynos_mbox_send_data(struct mbox_chan *chan, void *data)
 static int exynos_mbox_startup(struct mbox_chan *chan)
 {
 	struct exynos_mbox *exynos_mbox = dev_get_drvdata(chan->mbox->dev);
-	unsigned long idx;
+	unsigned long idx, flags;
 	u32 mask;
 
 	idx = chan - exynos_mbox->chans;
+	spin_lock_irqsave(&exynos_mbox->lock, flags);
 	if (!(exynos_mbox->poll_mask & BIT(idx))) {
 		mask = readl(exynos_mbox->regs + exynos_mbox->soc->intmr1);
 		mask &= ~BIT(idx);
 		writel(mask, exynos_mbox->regs + exynos_mbox->soc->intmr1);
 	}
+	spin_unlock_irqrestore(&exynos_mbox->lock, flags);
 
 	return 0;
 }
@@ -121,7 +127,7 @@ static irqreturn_t exynos_mbox_irq(int irq, void *data)
 		return IRQ_NONE;
 
 	writel(status, exynos_mbox->regs + exynos_mbox->soc->intcr1);
-	exynos_mbox->irq_status = status;
+	atomic_or(status, &exynos_mbox->irq_status);
 
 	return IRQ_WAKE_THREAD;
 }
@@ -129,10 +135,11 @@ static irqreturn_t exynos_mbox_irq(int irq, void *data)
 static irqreturn_t exynos_mbox_irq_thread(int irq, void *data)
 {
 	struct exynos_mbox *exynos_mbox = data;
+	u32 pending = atomic_xchg(&exynos_mbox->irq_status, 0);
 	unsigned int bit;
 
 	for (bit = 0; bit < exynos_mbox->mbox->num_chans; bit++) {
-		if (!(exynos_mbox->irq_status & BIT(bit)))
+		if (!(pending & BIT(bit)) || !exynos_mbox->chans[bit].cl)
 			continue;
 
 		mbox_chan_received_data(&exynos_mbox->chans[bit], NULL);
@@ -175,6 +182,7 @@ void exynos_mbox_chan_set_poll(struct mbox_chan *chan, unsigned int chan_id,
 			       bool poll)
 {
 	struct exynos_mbox *exynos_mbox;
+	unsigned long flags;
 	u32 mask;
 
 	if (!chan || !chan->mbox || !chan->mbox->dev)
@@ -184,6 +192,7 @@ void exynos_mbox_chan_set_poll(struct mbox_chan *chan, unsigned int chan_id,
 	if (!exynos_mbox || chan_id >= EXYNOS_MBOX_CHAN_COUNT)
 		return;
 
+	spin_lock_irqsave(&exynos_mbox->lock, flags);
 	mask = readl(exynos_mbox->regs + exynos_mbox->soc->intmr1);
 	if (poll) {
 		exynos_mbox->poll_mask |= BIT(chan_id);
@@ -193,6 +202,7 @@ void exynos_mbox_chan_set_poll(struct mbox_chan *chan, unsigned int chan_id,
 		mask &= ~BIT(chan_id);
 	}
 	writel(mask, exynos_mbox->regs + exynos_mbox->soc->intmr1);
+	spin_unlock_irqrestore(&exynos_mbox->lock, flags);
 }
 EXPORT_SYMBOL_GPL(exynos_mbox_chan_set_poll);
 
@@ -236,6 +246,8 @@ static int exynos_mbox_probe(struct platform_device *pdev)
 	exynos_mbox = devm_kzalloc(dev, sizeof(*exynos_mbox), GFP_KERNEL);
 	if (!exynos_mbox)
 		return -ENOMEM;
+
+	spin_lock_init(&exynos_mbox->lock);
 
 	mbox = devm_kzalloc(dev, sizeof(*mbox), GFP_KERNEL);
 	if (!mbox)

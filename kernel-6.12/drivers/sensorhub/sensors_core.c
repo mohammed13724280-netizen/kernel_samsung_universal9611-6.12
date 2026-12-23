@@ -11,6 +11,7 @@
 #include <linux/fs.h>
 #include <linux/err.h>
 #include <linux/input.h>
+#include "ssp_platform.h"
 
 struct class *sensors_class;
 EXPORT_SYMBOL_GPL(sensors_class);
@@ -263,11 +264,15 @@ static int __init sensors_class_init(void)
 
 	pr_info("[SENSORS CORE] %s  succcess\n", __func__);
 
+	ssp_platform_register_ops();
+
 	return 0;
 }
 
 static void __exit sensors_class_exit(void)
 {
+	ssp_platform_unregister_ops();
+
 	if (meta_input_dev)
 		sensors_meta_input_clean();
 

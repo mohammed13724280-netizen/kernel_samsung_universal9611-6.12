@@ -48,6 +48,7 @@
 #define DECON_INTERRUPT_PENDING			0x004c
 #define DECON_INT_FRAME_DONE_PEND		BIT(13)
 #define DECON_INT_FRAME_START_PEND		BIT(12)
+#define DECON_INTERRUPT_PENDING_EXT		0x0050
 
 #define DECON_SHADOW_REG_UPDATE_REQ		0x0060
 #define DECON_SHADOW_REG_UPDATE_GLOBAL		BIT(31)
@@ -191,6 +192,7 @@ struct exynos9610_decon {
 	int done_irq;
 	int te_irq;
 	bool irqs_enabled;
+	bool te_irq_enabled;
 	bool suspended;
 	bool hw_running;
 	bool i80_mode;
@@ -322,6 +324,10 @@ static void decon9610_atomic_enable(struct exynos_drm_crtc *crtc)
 				      DECON_GLOBAL_CONTROL_DECON_EN_F);
 		writel(DECON_SHADOW_REG_UPDATE_GLOBAL,
 		       ctx->regs + DECON_SHADOW_REG_UPDATE_REQ);
+	} else if (ctx->i80_mode) {
+		decon9610_update_bits(ctx, DECON_HW_SW_TRIG_CONTROL,
+				      DECON_HW_TRIG_EN | DECON_HW_TRIG_MASK,
+				      DECON_HW_TRIG_MASK);
 	}
 
 	decon9610_update_bits(ctx, DECON_CLOCK_CONTROL_0,
@@ -359,10 +365,10 @@ static void decon9610_atomic_enable(struct exynos_drm_crtc *crtc)
 	ctx->hw_running = true;
 	ctx->suspended = false;
 	if (!ctx->irqs_enabled) {
+		writel(0xffffffff, ctx->regs + DECON_INTERRUPT_PENDING);
+		writel(0xffffffff, ctx->regs + DECON_INTERRUPT_PENDING_EXT);
 		if (ctx->done_irq > 0)
 			enable_irq(ctx->done_irq);
-		if (ctx->te_irq > 0)
-			enable_irq(ctx->te_irq);
 		ctx->irqs_enabled = true;
 	}
 	exynos_pm_qos_update_request(&ctx->disp_qos, 400000);
@@ -393,8 +399,14 @@ static void decon9610_atomic_disable(struct exynos_drm_crtc *crtc)
 	ctx->hw_running = false;
 	ctx->suspended = true;
 	if (ctx->irqs_enabled) {
-		if (ctx->te_irq > 0)
-			disable_irq(ctx->te_irq);
+		unsigned long flags;
+
+		spin_lock_irqsave(&ctx->reg_lock, flags);
+		if (ctx->te_irq_enabled && ctx->te_irq > 0) {
+			disable_irq_nosync(ctx->te_irq);
+			ctx->te_irq_enabled = false;
+		}
+		spin_unlock_irqrestore(&ctx->reg_lock, flags);
 		if (ctx->done_irq > 0)
 			disable_irq(ctx->done_irq);
 		ctx->irqs_enabled = false;
@@ -412,15 +424,24 @@ static void decon9610_atomic_disable(struct exynos_drm_crtc *crtc)
 static int decon9610_enable_vblank(struct exynos_drm_crtc *crtc)
 {
 	struct exynos9610_decon *ctx = crtc->ctx;
+	unsigned long flags;
 
 	if (ctx->suspended)
 		return -EPERM;
 
 	ctx->vblank_enabled = true;
-	if (!ctx->i80_mode)
+	if (ctx->i80_mode) {
+		spin_lock_irqsave(&ctx->reg_lock, flags);
+		if (ctx->te_irq > 0 && !ctx->te_irq_enabled) {
+			enable_irq(ctx->te_irq);
+			ctx->te_irq_enabled = true;
+		}
+		spin_unlock_irqrestore(&ctx->reg_lock, flags);
+	} else {
 		decon9610_update_bits(ctx, DECON_INTERRUPT_ENABLE,
 				      DECON_INT_EN | DECON_INT_FRAME_START_EN,
 				      DECON_INT_EN | DECON_INT_FRAME_START_EN);
+	}
 
 	return 0;
 }
@@ -428,8 +449,17 @@ static int decon9610_enable_vblank(struct exynos_drm_crtc *crtc)
 static void decon9610_disable_vblank(struct exynos_drm_crtc *crtc)
 {
 	struct exynos9610_decon *ctx = crtc->ctx;
+	unsigned long flags;
 
 	ctx->vblank_enabled = false;
+	if (ctx->i80_mode) {
+		spin_lock_irqsave(&ctx->reg_lock, flags);
+		if (ctx->te_irq_enabled && ctx->te_irq > 0) {
+			disable_irq_nosync(ctx->te_irq);
+			ctx->te_irq_enabled = false;
+		}
+		spin_unlock_irqrestore(&ctx->reg_lock, flags);
+	}
 	if (ctx->suspended)
 		return;
 
@@ -912,12 +942,9 @@ static void decon9610_atomic_flush(struct exynos_drm_crtc *crtc)
 			decon_info.dpp[i].dst.y1 = ps->crtc_y;
 			decon_info.dpp[i].dst.y2 = ps->crtc_y + ps->crtc_h;
 		}
-		bts_calc_bw(BTS_BW_DECON0, &decon_info);
 		bw.peak = 0;
-		bw.read = 0;
+		bw.read = bts_calc_bw(BTS_BW_DECON0, &decon_info);
 		bw.write = 0;
-		for (i = 0; i < BTS_DPP_MAX; i++)
-			bw.read += decon_info.dpp[i].bw;
 		if (bw.read != ctx->last_bw.read ||
 		    bw.write != ctx->last_bw.write ||
 		    bw.peak != ctx->last_bw.peak) {
@@ -1083,16 +1110,20 @@ static irqreturn_t decon9610_te_irq_handler(int irq, void *dev_id)
 static irqreturn_t decon9610_irq_handler(int irq, void *dev_id)
 {
 	struct exynos9610_decon *ctx = dev_id;
-	u32 val;
+	u32 val, ext;
 
 	if (ctx->suspended)
 		return IRQ_NONE;
 
 	val = readl(ctx->regs + DECON_INTERRUPT_PENDING);
-	if (!val)
+	ext = readl(ctx->regs + DECON_INTERRUPT_PENDING_EXT);
+	if (!val && !ext)
 		return IRQ_NONE;
 
-	writel(val, ctx->regs + DECON_INTERRUPT_PENDING);
+	if (val)
+		writel(val, ctx->regs + DECON_INTERRUPT_PENDING);
+	if (ext)
+		writel(ext, ctx->regs + DECON_INTERRUPT_PENDING_EXT);
 
 	if (ctx->drm_dev && !ctx->i80_mode && (val & DECON_INT_FRAME_START_PEND))
 		drm_crtc_handle_vblank(&ctx->crtc->base);
@@ -1172,7 +1203,6 @@ static int decon9610_probe(struct platform_device *pdev)
 
 	ctx->dev = dev;
 	ctx->suspended = true;
-	exynos_pm_qos_add_request(&ctx->disp_qos, PM_QOS_DISPLAY_THROUGHPUT, 0);
 	for (i = 0; i < DECON9610_MAX_WINDOWS; i++) {
 		ctx->win_ch[i] = -1;
 		ctx->plane_hw_win[i] = -1;
@@ -1196,10 +1226,17 @@ static int decon9610_probe(struct platform_device *pdev)
 		dpp_np = of_parse_phandle(dev->of_node, "samsung,dpp", i);
 		if (!dpp_np)
 			break;
-		ctx->wins[i].dma_regs = of_iomap(dpp_np, 0);
-		ctx->wins[i].dpp_regs = of_iomap(dpp_np, 1);
-		if (i == 0 && !ctx->dma_common)
-			ctx->dma_common = of_iomap(dpp_np, 2);
+		ctx->wins[i].dma_regs = devm_of_iomap(dev, dpp_np, 0, NULL);
+		if (IS_ERR(ctx->wins[i].dma_regs))
+			ctx->wins[i].dma_regs = NULL;
+		ctx->wins[i].dpp_regs = devm_of_iomap(dev, dpp_np, 1, NULL);
+		if (IS_ERR(ctx->wins[i].dpp_regs))
+			ctx->wins[i].dpp_regs = NULL;
+		if (i == 0 && !ctx->dma_common) {
+			ctx->dma_common = devm_of_iomap(dev, dpp_np, 2, NULL);
+			if (IS_ERR(ctx->dma_common))
+				ctx->dma_common = NULL;
+		}
 		ctx->wins[i].ch_id = decon9610_win_ch_map[i];
 		of_node_put(dpp_np);
 	}
@@ -1248,6 +1285,7 @@ static int decon9610_probe(struct platform_device *pdev)
 			return ret;
 	}
 
+	exynos_pm_qos_add_request(&ctx->disp_qos, PM_QOS_DISPLAY_THROUGHPUT, 0);
 	platform_set_drvdata(pdev, ctx);
 	devm_pm_runtime_enable(dev);
 
@@ -1256,7 +1294,11 @@ static int decon9610_probe(struct platform_device *pdev)
 
 static void decon9610_remove(struct platform_device *pdev)
 {
+	struct exynos9610_decon *ctx = platform_get_drvdata(pdev);
+
 	component_del(&pdev->dev, &decon9610_component_ops);
+	if (ctx)
+		exynos_pm_qos_remove_request(&ctx->disp_qos);
 }
 
 static const struct of_device_id decon9610_of_match[] = {

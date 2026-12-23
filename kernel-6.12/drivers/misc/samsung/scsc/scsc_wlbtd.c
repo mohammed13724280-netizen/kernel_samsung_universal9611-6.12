@@ -279,6 +279,8 @@ static int msg_from_wlbtd_build_type_cb(struct sk_buff *skb, struct genl_info *i
 
 	if (!build_type_str) {
 		SCSC_TAG_ERR(WLBTD, "Failed to retrieve build type attribute\n");
+		kfree(build_type);
+		build_type = NULL;
 		mutex_unlock(&build_type_lock);
 		return -EINVAL;
         }

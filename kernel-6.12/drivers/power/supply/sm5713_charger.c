@@ -61,7 +61,7 @@
 #define SM5713_CHG_BSTOUT_5100MV	0x6
 #define SM5713_CHG_OTG_CURRENT_900MA	(0x1 << 6)
 
-#define SM5713_CHG_CABLE_PERIOD		msecs_to_jiffies(1000)
+#define SM5713_CHG_CABLE_PERIOD		msecs_to_jiffies(5000)
 
 struct sm5713_charger {
 	struct device *dev;

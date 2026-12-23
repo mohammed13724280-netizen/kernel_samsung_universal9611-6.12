@@ -311,6 +311,37 @@ static int exynos9610_tmu_probe(struct platform_device *pdev)
 	return 0;
 }
 
+static int exynos9610_tmu_suspend(struct device *dev)
+{
+	struct exynos9610_tmu *tmu = dev_get_drvdata(dev);
+	u32 ctrl;
+
+	ctrl = readl(tmu->base + EXYNOS9610_TMU_REG_CONTROL);
+	ctrl &= ~EXYNOS9610_TMU_CORE_EN;
+	writel(ctrl, tmu->base + EXYNOS9610_TMU_REG_CONTROL);
+	clk_disable(tmu->clk);
+	return 0;
+}
+
+static int exynos9610_tmu_resume(struct device *dev)
+{
+	struct exynos9610_tmu *tmu = dev_get_drvdata(dev);
+	u32 ctrl;
+	int ret;
+
+	ret = clk_enable(tmu->clk);
+	if (ret)
+		return ret;
+	ctrl = readl(tmu->base + EXYNOS9610_TMU_REG_CONTROL);
+	ctrl |= EXYNOS9610_TMU_CORE_EN;
+	writel(ctrl, tmu->base + EXYNOS9610_TMU_REG_CONTROL);
+	return 0;
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(exynos9610_tmu_pm_ops,
+				exynos9610_tmu_suspend,
+				exynos9610_tmu_resume);
+
 static const struct of_device_id exynos9610_tmu_match[] = {
 	{ .compatible = "samsung,exynos9610-tmu" },
 	{ }
@@ -322,6 +353,7 @@ static struct platform_driver exynos9610_tmu_driver = {
 	.driver = {
 		.name = "exynos9610-tmu",
 		.of_match_table = exynos9610_tmu_match,
+		.pm = pm_sleep_ptr(&exynos9610_tmu_pm_ops),
 	},
 };
 module_platform_driver(exynos9610_tmu_driver);

@@ -375,10 +375,14 @@ void fimc_is_hardware_flush_frame(struct fimc_is_hw_ip *hw_ip,
 			fimc_is_lib_logdump();
 		}
 
-		ret = fimc_is_hardware_frame_ndone(hw_ip, frame, atomic_read(&hw_ip->instance), done_type);
-		if (ret)
+		ret = fimc_is_hardware_frame_ndone(hw_ip, frame, frame->instance, done_type);
+		if (ret) {
 			mserr_hw("%s: hardware_frame_ndone fail",
-				atomic_read(&hw_ip->instance), hw_ip, __func__);
+				frame->instance, hw_ip, __func__);
+			framemgr_e_barrier_irqs(framemgr, 0, flags);
+			trans_frame(framemgr, frame, FS_HW_FREE);
+			framemgr_x_barrier_irqr(framemgr, 0, flags);
+		}
 
 		framemgr_e_barrier_irqs(framemgr, 0, flags);
 		frame = peek_frame(framemgr, FS_HW_WAIT_DONE);
@@ -615,6 +619,7 @@ void fimc_is_hardware_mshot_work_fn(struct kthread_work *work)
 
 	if (!frame) {
 		serr_hw("frame is empty", hw_ip);
+		return;
 	}
 
 	msdbgs_hw(2, "[F:%d]%s\n", instance, hw_ip, frame->fcount, __func__);
@@ -1034,6 +1039,8 @@ int fimc_is_hardware_shot(struct fimc_is_hardware *hardware, u32 instance,
 			if (ret) {
 				mserr_hw("shot fail (%d)[F:%d]", instance, hw_ip,
 					hw_slot, frame->fcount);
+				if (hw_ip->id != DEV_HW_VRA)
+					CALL_HW_OPS(hw_ip, clk_gate, instance, false, false);
 				goto shot_err_cancel;
 			}
 		}
@@ -2584,10 +2591,11 @@ int fimc_is_hardware_frame_ndone(struct fimc_is_hw_ip *ldr_hw_ip,
 			}
 
 			hw_ip = &(hardware->hw_ip[hw_slot]);
-			ret = CALL_HW_OPS(hw_ip, frame_ndone, frame, instance, done_type);
-			if (ret) {
+			if (CALL_HW_OPS(hw_ip, frame_ndone, frame, instance, done_type)) {
 				mserr_hw("frame_ndone fail (%d)", instance, hw_ip, hw_slot);
-				return -EINVAL;
+				if (!ret)
+					ret = -EINVAL;
+				continue;
 			}
 
 			if (done_type == IS_SHOT_TIMEOUT)

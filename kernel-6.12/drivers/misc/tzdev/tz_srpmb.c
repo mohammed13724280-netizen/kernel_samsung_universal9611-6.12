@@ -281,7 +281,7 @@ static const struct of_device_id tz_srpmb_of_match[] = {
 };
 MODULE_DEVICE_TABLE(of, tz_srpmb_of_match);
 
-static struct platform_driver tz_srpmb_driver = {
+struct platform_driver tz_srpmb_driver = {
 	.probe = tz_srpmb_probe,
 	.remove = tz_srpmb_remove,
 	.driver = {
@@ -289,7 +289,9 @@ static struct platform_driver tz_srpmb_driver = {
 		.of_match_table = tz_srpmb_of_match,
 	},
 };
+#ifndef MODULE
 module_platform_driver(tz_srpmb_driver);
+#endif
 
 MODULE_DESCRIPTION("TEEGRIS secure RPMB bridge over rpmb-core");
 MODULE_LICENSE("GPL");

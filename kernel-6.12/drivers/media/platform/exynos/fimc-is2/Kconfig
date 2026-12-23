@@ -1,5 +1,5 @@
 config VIDEO_EXYNOS_FIMC_IS2
-	bool "Exynos FIMC-IS2 (Image Subsystem) driver"
+	tristate "Exynos FIMC-IS2 (Image Subsystem) driver"
 	depends on VIDEO_EXYNOS
 	select MEDIA_EXYNOS
 	select EXYNOS_FIMC_IS

@@ -1485,8 +1485,11 @@ static struct kbase_va_region *kbase_mem_from_umm(struct kbase_context *kctx,
 
 	reg->cpu_alloc = kbase_mem_phy_alloc_get(reg->gpu_alloc);
 
-	if (kbase_update_region_flags(kctx, reg, *flags) != 0)
+	if (kbase_update_region_flags(kctx, reg, *flags) != 0) {
+		dma_buf_detach(dma_buf, dma_attachment);
+		dma_buf_put(dma_buf);
 		goto error_out;
+	}
 
 	/* No pages to map yet */
 	reg->gpu_alloc->nents = 0;
@@ -1531,7 +1534,11 @@ static struct kbase_va_region *kbase_mem_from_umm(struct kbase_context *kctx,
 error_out:
 	kbase_mem_phy_alloc_put(reg->gpu_alloc);
 	kbase_mem_phy_alloc_put(reg->cpu_alloc);
+	kfree(reg);
+	return NULL;
 no_alloc:
+	dma_buf_detach(dma_buf, dma_attachment);
+	dma_buf_put(dma_buf);
 	kfree(reg);
 
 	return NULL;

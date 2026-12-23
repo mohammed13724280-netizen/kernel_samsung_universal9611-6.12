@@ -11,7 +11,7 @@
 #ifndef __SEC_SYNCHRONIZED_IPC_RICHTEK
 #define __SEC_SYNCHRONIZED_IPC_RICHTEK
 
-#ifdef CONFIG_SEC_SND_SYNCHRONIZED_IPC_RICHTEK
+#if IS_ENABLED(CONFIG_SEC_SND_SYNCHRONIZED_IPC_RICHTEK)
 int richtek_spm_write(const void *data, int size);
 int richtek_spm_read(void *data, int size);
 #else

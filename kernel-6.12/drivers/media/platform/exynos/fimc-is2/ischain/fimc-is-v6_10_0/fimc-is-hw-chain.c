@@ -211,7 +211,7 @@ p_err:
 }
 #endif
 
-void fimc_is_enter_lib_isr(void)
+__nocfi void fimc_is_enter_lib_isr(void)
 {
 	fpsimd_get();
 }
@@ -695,7 +695,7 @@ void fimc_is_hw_csi_qchannel_enable_all(bool enable)
 }
 #endif
 
-static inline void fimc_is_isr1_ddk(void *data)
+static __nocfi inline void fimc_is_isr1_ddk(void *data)
 {
 	struct fimc_is_interface_hwip *itf_hw = NULL;
 	struct hwip_intr_handler *intr_hw = NULL;
@@ -712,7 +712,7 @@ static inline void fimc_is_isr1_ddk(void *data)
 	}
 }
 
-static inline void fimc_is_isr2_ddk(void *data)
+static __nocfi inline void fimc_is_isr2_ddk(void *data)
 {
 	struct fimc_is_interface_hwip *itf_hw = NULL;
 	struct hwip_intr_handler *intr_hw = NULL;
@@ -744,37 +744,37 @@ static inline void fimc_is_isr1_host(void *data)
 
 }
 
-static irqreturn_t fimc_is_isr1_3aa0(int irq, void *data)
+static __nocfi irqreturn_t fimc_is_isr1_3aa0(int irq, void *data)
 {
 	fimc_is_isr1_ddk(data);
 	return IRQ_HANDLED;
 }
 
-static irqreturn_t fimc_is_isr2_3aa0(int irq, void *data)
+static __nocfi irqreturn_t fimc_is_isr2_3aa0(int irq, void *data)
 {
 	fimc_is_isr2_ddk(data);
 	return IRQ_HANDLED;
 }
 
-static irqreturn_t fimc_is_isr1_3aa1(int irq, void *data)
+static __nocfi irqreturn_t fimc_is_isr1_3aa1(int irq, void *data)
 {
 	fimc_is_isr1_ddk(data);
 	return IRQ_HANDLED;
 }
 
-static irqreturn_t fimc_is_isr2_3aa1(int irq, void *data)
+static __nocfi irqreturn_t fimc_is_isr2_3aa1(int irq, void *data)
 {
 	fimc_is_isr2_ddk(data);
 	return IRQ_HANDLED;
 }
 
-static irqreturn_t fimc_is_isr1_isp(int irq, void *data)
+static __nocfi irqreturn_t fimc_is_isr1_isp(int irq, void *data)
 {
 	fimc_is_isr1_ddk(data);
 	return IRQ_HANDLED;
 }
 
-static irqreturn_t fimc_is_isr2_isp(int irq, void *data)
+static __nocfi irqreturn_t fimc_is_isr2_isp(int irq, void *data)
 {
 	fimc_is_isr2_ddk(data);
 	return IRQ_HANDLED;
@@ -786,7 +786,7 @@ static irqreturn_t fimc_is_isr1_mcs(int irq, void *data)
 	return IRQ_HANDLED;
 }
 
-static irqreturn_t fimc_is_isr1_vra(int irq, void *data)
+static __nocfi irqreturn_t fimc_is_isr1_vra(int irq, void *data)
 {
 	struct fimc_is_interface_hwip *itf_hw = NULL;
 	struct hwip_intr_handler *intr_hw = NULL;

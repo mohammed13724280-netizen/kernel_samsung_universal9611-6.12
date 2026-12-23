@@ -256,6 +256,7 @@ int ssp_send_command(struct ssp_data *data, u8 cmd, u8 type, u8 subcmd,
 			memcpy(*receive_buf, msg->buffer, msg->length);
 		} else {
 			ssp_errf("CMD_GETVALUE zero timeout");
+			clean_msg(msg);
 			//mutex_unlock(&data->cmd_mutex);
 			return -EINVAL;
 		}

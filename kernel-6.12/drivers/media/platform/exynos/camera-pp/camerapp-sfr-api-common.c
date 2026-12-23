@@ -110,3 +110,5 @@ void camerapp_sfr_dump_regs(void __iomem *base_addr, const struct camerapp_sfr_r
 	}
 	return;
 }
+#include <linux/module.h>
+MODULE_LICENSE("GPL");

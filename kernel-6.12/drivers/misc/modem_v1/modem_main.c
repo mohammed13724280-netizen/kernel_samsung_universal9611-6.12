@@ -998,7 +998,41 @@ static struct platform_driver modem_driver = {
 	},
 };
 
+#ifdef MODULE
+#ifdef CONFIG_LINK_CONTROL_MSG_IOSM
+extern int iosm_init(void);
+extern void iosm_exit(void);
+#endif
+static int __init sec_modem_v1_init(void)
+{
+	int ret;
+
+#ifdef CONFIG_LINK_CONTROL_MSG_IOSM
+	ret = iosm_init();
+	if (ret)
+		return ret;
+#endif
+	ret = platform_driver_register(&modem_driver);
+	if (ret) {
+#ifdef CONFIG_LINK_CONTROL_MSG_IOSM
+		iosm_exit();
+#endif
+		return ret;
+	}
+	return 0;
+}
+static void __exit sec_modem_v1_exit(void)
+{
+	platform_driver_unregister(&modem_driver);
+#ifdef CONFIG_LINK_CONTROL_MSG_IOSM
+	iosm_exit();
+#endif
+}
+module_init(sec_modem_v1_init);
+module_exit(sec_modem_v1_exit);
+#else
 module_platform_driver(modem_driver);
+#endif
 
 MODULE_LICENSE("GPL");
 MODULE_DESCRIPTION("Samsung Modem Interface Driver");

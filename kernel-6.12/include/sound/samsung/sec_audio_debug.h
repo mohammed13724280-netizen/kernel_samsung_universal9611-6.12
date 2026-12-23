@@ -41,7 +41,7 @@ enum abox_debug_err_type {
 	TYPE_ABOX_DEBUG_MAX,
 };
 
-#ifdef CONFIG_SND_SOC_SAMSUNG_AUDIO
+#if IS_ENABLED(CONFIG_SND_SOC_SAMSUNG_AUDIO)
 int is_abox_rdma_enabled(int id);
 int is_abox_wdma_enabled(int id);
 void abox_debug_string_update(enum abox_debug_err_type type, void *addr);

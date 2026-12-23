@@ -399,6 +399,16 @@ static int samsung_abox_debug_probe(struct platform_device *pdev)
 
 	dev_dbg(dev, "%s\n", __func__);
 
+	if (abox_rmem == NULL) {
+		struct device_node *np_rmem;
+
+		np_rmem = of_find_compatible_node(NULL, NULL, "exynos,abox_rmem");
+		if (np_rmem) {
+			abox_rmem = of_reserved_mem_lookup(np_rmem);
+			of_node_put(np_rmem);
+		}
+	}
+
 	if (abox_rmem == NULL)
 		return -ENOMEM;
 
@@ -449,7 +459,7 @@ static const struct of_device_id samsung_abox_debug_match[] = {
 };
 MODULE_DEVICE_TABLE(of, samsung_abox_debug_match);
 
-static struct platform_driver samsung_abox_debug_driver = {
+struct platform_driver samsung_abox_debug_driver = {
 	.probe  = samsung_abox_debug_probe,
 	.remove = samsung_abox_debug_remove,
 	.driver = {
@@ -459,7 +469,9 @@ static struct platform_driver samsung_abox_debug_driver = {
 	},
 };
 
+#ifndef MODULE
 module_platform_driver(samsung_abox_debug_driver);
+#endif
 
 MODULE_AUTHOR("Gyeongtaek Lee, <gt82.lee@samsung.com>");
 MODULE_DESCRIPTION("Samsung ASoC A-Box Debug Driver");

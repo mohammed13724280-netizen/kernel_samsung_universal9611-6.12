@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+#include <linux/completion.h>
 #include <linux/delay.h>
 #include <linux/gpio/consumer.h>
 #include <linux/i2c.h>
@@ -22,7 +23,22 @@
 #define MIP_R1_EVENT_PACKET_DATA	0x11
 
 #define MIP_R0_CTRL			0x06
+#define MIP_R1_CTRL_POWER_STATE		0x13
 #define MIP_R1_CTRL_GLOVE_MODE		0x1A
+
+#define MIP_LIB_ADDR_START		0xA000
+#define MIP_LIB_ADDR_END		0xA3FF
+#define MIP_LIB_ADDR_SYNC		0x0631
+
+#define SPONGE_AOD_ENABLE_OFFSET	0x00
+#define MMS_MODE_SPONGE_DOUBLETAP_TO_WAKEUP	BIT(5)
+
+#define MIP_ALERT_SPONGE_GESTURE	0xF1
+#define MMS_GESTURE_CODE_DOUBLE_TAP	0x01
+#define MMS_GESTURE_ID_DOUBLETAP_TO_WAKEUP	0x01
+
+#define TO_TOUCH_MODE			0
+#define TO_LOWPOWER_MODE		1
 
 #define MSS100_MAX_FINGERS		10
 #define MSS100_EVENT_SIZE		16
@@ -43,15 +59,19 @@ struct mss100_ts {
 	struct gpio_desc *vdd_gpio;
 	struct regulator *vdd;
 	struct mutex lock;
+	struct completion resume_done;
 	u32 max_x;
 	u32 max_y;
 	u16 event_format;
 	u8 event_size;
 	u8 event_size_type;
+	u8 lowpower_flag;
 	bool enabled;
 	bool glove_mode;
 	bool aot_enable;
 	bool ear_detect;
+	bool lp_mode;
+	bool irq_wake;
 	int cmd_state;
 	char cmd_result[128];
 };
@@ -111,6 +131,122 @@ static int mss100_i2c_read(struct i2c_client *client, u8 r0, u8 r1,
 	return ret;
 }
 
+static void mss100_clear_input(struct mss100_ts *ts)
+{
+	int i;
+
+	for (i = 0; i < MSS100_MAX_FINGERS; i++) {
+		input_mt_slot(ts->input, i);
+		input_mt_report_slot_state(ts->input, MT_TOOL_FINGER, false);
+	}
+	input_mt_sync_frame(ts->input);
+	input_sync(ts->input);
+}
+
+static int mss100_sponge_write_sync(struct mss100_ts *ts, u16 addr,
+				    const u8 *buf, u8 len)
+{
+	u16 mip4_addr = MIP_LIB_ADDR_START + addr;
+	u8 sync_buf[3] = {
+		(u8)((MIP_LIB_ADDR_SYNC >> 8) & 0xFF),
+		(u8)(MIP_LIB_ADDR_SYNC & 0xFF),
+		1,
+	};
+	u8 *wbuf;
+	int ret;
+
+	if (mip4_addr > MIP_LIB_ADDR_END || mip4_addr + len > MIP_LIB_ADDR_END + 1)
+		return -EINVAL;
+
+	wbuf = kmalloc(2 + len, GFP_KERNEL);
+	if (!wbuf)
+		return -ENOMEM;
+
+	wbuf[0] = (u8)((mip4_addr >> 8) & 0xFF);
+	wbuf[1] = (u8)(mip4_addr & 0xFF);
+	memcpy(&wbuf[2], buf, len);
+
+	ret = mss100_i2c_write(ts->client, wbuf, 2 + len);
+	kfree(wbuf);
+	if (ret)
+		return ret;
+
+	return mss100_i2c_write(ts->client, sync_buf, sizeof(sync_buf));
+}
+
+static int mss100_set_power_state(struct mss100_ts *ts, u8 mode)
+{
+	u8 wbuf[3] = { MIP_R0_CTRL, MIP_R1_CTRL_POWER_STATE, mode };
+	u8 rbuf = 0;
+	int ret;
+
+	ret = mss100_i2c_write(ts->client, wbuf, sizeof(wbuf));
+	if (ret)
+		return ret;
+
+	msleep(20);
+
+	ret = mss100_i2c_read(ts->client, MIP_R0_CTRL, MIP_R1_CTRL_POWER_STATE,
+			      &rbuf, 1);
+	if (ret)
+		return ret;
+
+	if (rbuf != mode) {
+		dev_warn(&ts->client->dev,
+			 "power state mismatch: wanted %u got 0x%02x\n",
+			 mode, rbuf);
+		return -EIO;
+	}
+
+	return 0;
+}
+
+static void mss100_update_irq_wake(struct mss100_ts *ts, bool enable)
+{
+	if (ts->client->irq <= 0 || !device_may_wakeup(&ts->client->dev))
+		return;
+
+	if (enable && !ts->irq_wake) {
+		enable_irq_wake(ts->client->irq);
+		ts->irq_wake = true;
+	} else if (!enable && ts->irq_wake) {
+		disable_irq_wake(ts->client->irq);
+		ts->irq_wake = false;
+	}
+}
+
+static int mss100_set_lp_mode(struct mss100_ts *ts, bool enter)
+{
+	int ret;
+
+	if (enter) {
+		ret = mss100_sponge_write_sync(ts, SPONGE_AOD_ENABLE_OFFSET,
+					       &ts->lowpower_flag, 1);
+		if (ret)
+			dev_warn(&ts->client->dev,
+				 "sponge AOD write failed: %d\n", ret);
+
+		ret = mss100_set_power_state(ts, TO_LOWPOWER_MODE);
+		if (ret)
+			dev_warn(&ts->client->dev,
+				 "enter LP mode failed: %d\n", ret);
+
+		mss100_clear_input(ts);
+		mss100_update_irq_wake(ts, true);
+		ts->lp_mode = true;
+		return ret;
+	}
+
+	mss100_update_irq_wake(ts, false);
+	ts->lp_mode = false;
+	ret = mss100_set_power_state(ts, TO_TOUCH_MODE);
+	if (ret)
+		dev_warn(&ts->client->dev,
+			 "exit LP mode failed: %d\n", ret);
+	mss100_clear_input(ts);
+	return ret;
+}
+
 static irqreturn_t mss100_irq_handler(int irq, void *dev_id)
 {
 	struct mss100_ts *ts = dev_id;
@@ -119,6 +255,17 @@ static irqreturn_t mss100_irq_handler(int irq, void *dev_id)
 	u8 category;
 	unsigned int sz;
 	int i, ret;
+
+	if (ts->lp_mode) {
+		pm_wakeup_event(&ts->client->dev, 1000);
+		ret = wait_for_completion_interruptible_timeout(&ts->resume_done,
+							       msecs_to_jiffies(500));
+		if (ret <= 0) {
+			dev_warn_ratelimited(&ts->client->dev,
+					     "LPM resume wait failed: %d\n", ret);
+			return IRQ_HANDLED;
+		}
+	}
 
 	ret = mss100_i2c_read(ts->client, MIP_R0_EVENT,
 			      MIP_R1_EVENT_PACKET_INFO, &info, 1);
@@ -138,13 +285,7 @@ static irqreturn_t mss100_irq_handler(int irq, void *dev_id)
 				     info, sz);
 		mss100_i2c_read(ts->client, MIP_R0_EVENT,
 				MIP_R1_EVENT_PACKET_DATA, buf, sizeof(buf));
-		for (i = 0; i < MSS100_MAX_FINGERS; i++) {
-			input_mt_slot(ts->input, i);
-			input_mt_report_slot_state(ts->input, MT_TOOL_FINGER,
-						   false);
-		}
-		input_mt_sync_frame(ts->input);
-		input_sync(ts->input);
+		mss100_clear_input(ts);
 		return IRQ_HANDLED;
 	}
 
@@ -156,8 +297,24 @@ static irqreturn_t mss100_irq_handler(int irq, void *dev_id)
 				     ret, sz);
 		return IRQ_HANDLED;
 	}
-	if (category != 0)
+	if (category != 0) {
+		if (sz >= 4 && buf[0] == MIP_ALERT_SPONGE_GESTURE && buf[1] == 2) {
+			u8 s_feature = (buf[2] >> 6) & 0x03;
+			u8 gesture_type = (buf[2] >> 2) & 0x0F;
+			u8 gesture_id = buf[3];
+
+			if (s_feature &&
+			    gesture_type == MMS_GESTURE_CODE_DOUBLE_TAP &&
+			    gesture_id == MMS_GESTURE_ID_DOUBLETAP_TO_WAKEUP) {
+				dev_info(&ts->client->dev, "DT2W wakeup event\n");
+				input_report_key(ts->input, KEY_WAKEUP, 1);
+				input_sync(ts->input);
+				input_report_key(ts->input, KEY_WAKEUP, 0);
+				input_sync(ts->input);
+			}
+		}
 		return IRQ_HANDLED;
+	}
 
 	for (i = 0; i + ts->event_size <= sz; i += ts->event_size) {
 		const u8 *p = &buf[i];
@@ -241,11 +398,18 @@ static ssize_t enabled_store(struct device *dev,
 
 	mutex_lock(&ts->lock);
 	if (enable != ts->enabled) {
-		if (ts->client->irq > 0) {
-			if (enable)
+		if (enable) {
+			if (ts->lp_mode)
+				mss100_set_lp_mode(ts, false);
+			else if (ts->client->irq > 0)
 				enable_irq(ts->client->irq);
-			else
+		} else {
+			if (ts->aot_enable) {
+				mss100_set_lp_mode(ts, true);
+			} else if (ts->client->irq > 0) {
 				disable_irq(ts->client->irq);
+				mss100_clear_input(ts);
+			}
 		}
 		ts->enabled = enable;
 	}
@@ -289,10 +453,26 @@ static ssize_t cmd_store(struct device *dev, struct device_attribute *attr,
 				 "glove_mode:NG\n");
 		}
 	} else if (!strcmp(cmd, "aot_enable")) {
-		ts->aot_enable = !!param;
-		ts->cmd_state = SEC_CMD_STATUS_OK;
-		snprintf(ts->cmd_result, sizeof(ts->cmd_result),
-			 "aot_enable:OK\n");
+		bool en = !!param;
+		u8 flag = ts->lowpower_flag;
+
+		if (en)
+			flag |= MMS_MODE_SPONGE_DOUBLETAP_TO_WAKEUP;
+		else
+			flag &= ~MMS_MODE_SPONGE_DOUBLETAP_TO_WAKEUP;
+
+		if (mss100_sponge_write_sync(ts, SPONGE_AOD_ENABLE_OFFSET,
+					     &flag, 1) == 0) {
+			ts->lowpower_flag = flag;
+			ts->aot_enable = en;
+			ts->cmd_state = SEC_CMD_STATUS_OK;
+			snprintf(ts->cmd_result, sizeof(ts->cmd_result),
+				 "aot_enable:OK\n");
+		} else {
+			ts->cmd_state = SEC_CMD_STATUS_FAIL;
+			snprintf(ts->cmd_result, sizeof(ts->cmd_result),
+				 "aot_enable:NG\n");
+		}
 	} else if (!strcmp(cmd, "ear_detect_enable")) {
 		ts->ear_detect = !!param;
 		ts->cmd_state = SEC_CMD_STATUS_OK;
@@ -429,6 +609,7 @@ static int mss100_probe(struct i2c_client *client)
 	ts->input->id.bustype = BUS_I2C;
 	ts->input->dev.parent = dev;
 
+	input_set_capability(ts->input, EV_KEY, KEY_WAKEUP);
 	input_set_abs_params(ts->input, ABS_MT_POSITION_X, 0, ts->max_x, 0, 0);
 	input_set_abs_params(ts->input, ABS_MT_POSITION_Y, 0, ts->max_y, 0, 0);
 	input_set_abs_params(ts->input, ABS_MT_TOUCH_MAJOR, 0, 255, 0, 0);
@@ -444,6 +625,14 @@ static int mss100_probe(struct i2c_client *client)
 	if (ret)
 		return ret;
 
+	mutex_init(&ts->lock);
+	init_completion(&ts->resume_done);
+	complete_all(&ts->resume_done);
+	device_init_wakeup(dev, true);
+	ts->enabled = true;
+	ts->cmd_state = SEC_CMD_STATUS_WAITING;
+	strscpy(ts->cmd_result, "NONE", sizeof(ts->cmd_result));
+
 	if (client->irq > 0) {
 		ret = devm_request_threaded_irq(dev, client->irq, NULL,
 						mss100_irq_handler,
@@ -453,11 +642,6 @@ static int mss100_probe(struct i2c_client *client)
 			return dev_err_probe(dev, ret,
 					     "failed to request irq\n");
 	}
-
-	mutex_init(&ts->lock);
-	ts->enabled = true;
-	ts->cmd_state = SEC_CMD_STATUS_WAITING;
-	strscpy(ts->cmd_result, "NONE", sizeof(ts->cmd_result));
 
 	if (sysfs_create_file(&ts->input->dev.kobj, &dev_attr_enabled.attr))
 		dev_warn(dev, "failed to create input enabled sysfs\n");
@@ -479,6 +663,45 @@ static int mss100_probe(struct i2c_client *client)
 	return 0;
 }
 
+static int mss100_suspend(struct device *dev)
+{
+	struct mss100_ts *ts = dev_get_drvdata(dev);
+
+	mutex_lock(&ts->lock);
+	reinit_completion(&ts->resume_done);
+	if (ts->lp_mode) {
+		mss100_update_irq_wake(ts, true);
+	} else if (ts->enabled) {
+		if (ts->aot_enable && ts->client->irq > 0) {
+			mss100_set_lp_mode(ts, true);
+		} else if (ts->client->irq > 0) {
+			disable_irq(ts->client->irq);
+		}
+	}
+	mutex_unlock(&ts->lock);
+
+	return 0;
+}
+
+static int mss100_resume(struct device *dev)
+{
+	struct mss100_ts *ts = dev_get_drvdata(dev);
+
+	mutex_lock(&ts->lock);
+	if (ts->enabled) {
+		if (ts->lp_mode)
+			mss100_set_lp_mode(ts, false);
+		else if (ts->client->irq > 0)
+			enable_irq(ts->client->irq);
+	}
+	complete_all(&ts->resume_done);
+	mutex_unlock(&ts->lock);
+
+	return 0;
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(mss100_pm_ops, mss100_suspend, mss100_resume);
+
 static const struct of_device_id mss100_of_match[] = {
 	{ .compatible = "melfas,mms_ts" },
 	{ .compatible = "melfas,mss100" },
@@ -496,6 +719,7 @@ static struct i2c_driver mss100_driver = {
 	.driver = {
 		.name = "melfas_mss100",
 		.of_match_table = mss100_of_match,
+		.pm = pm_sleep_ptr(&mss100_pm_ops),
 	},
 	.probe = mss100_probe,
 	.id_table = mss100_i2c_id,

@@ -26,7 +26,7 @@ struct encoding_param {
 	u64 time_stamp;
 };
 
-#ifdef CONFIG_VIDEO_EXYNOS_MFC
+#if IS_ENABLED(CONFIG_VIDEO_EXYNOS_MFC)
 int mfc_hwfc_encode(int buf_index, int job_id, struct encoding_param *param);
 #else
 static inline int mfc_hwfc_encode(int buf_index, int job_id, struct encoding_param *param)

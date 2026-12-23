@@ -666,7 +666,7 @@ static const struct platform_device_id samsung_abox_vdma_driver_ids[] = {
 };
 MODULE_DEVICE_TABLE(platform, samsung_abox_vdma_driver_ids);
 
-static struct platform_driver samsung_abox_vdma_driver = {
+struct platform_driver samsung_abox_vdma_driver = {
 	.probe  = samsung_abox_vdma_probe,
 	.remove = samsung_abox_vdma_remove,
 	.driver = {
@@ -676,7 +676,9 @@ static struct platform_driver samsung_abox_vdma_driver = {
 	.id_table = samsung_abox_vdma_driver_ids,
 };
 
+#ifndef MODULE
 module_platform_driver(samsung_abox_vdma_driver);
+#endif
 
 #ifdef TEST
 static unsigned char test_buf[4096];
@@ -715,7 +717,7 @@ static const struct PCMTASK_HARDWARE test_hardware = {
 };
 #endif
 
-static int __init samsung_abox_vdma_initcall(void)
+int __init samsung_abox_vdma_initcall(void)
 {
 	struct abox_data *data = abox_get_abox_data();
 	struct device *dev_abox;
@@ -739,7 +741,9 @@ static int __init samsung_abox_vdma_initcall(void)
 #endif
 	return 0;
 }
+#ifndef MODULE
 late_initcall(samsung_abox_vdma_initcall);
+#endif
 
 /* Module information */
 MODULE_AUTHOR("Gyeongtaek Lee, <gt82.lee@samsung.com>");

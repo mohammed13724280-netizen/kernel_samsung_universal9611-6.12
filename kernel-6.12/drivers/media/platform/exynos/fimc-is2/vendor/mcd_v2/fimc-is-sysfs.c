@@ -30,6 +30,7 @@ extern struct kset *devices_kset;
 extern struct device *fimc_is_dev;
 
 struct class *camera_class = NULL;
+EXPORT_SYMBOL(camera_class);
 struct device *camera_front_dev;
 struct device *camera_rear_dev;
 #ifdef CONFIG_OIS_USE

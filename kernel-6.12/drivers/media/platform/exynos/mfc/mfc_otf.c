@@ -112,6 +112,7 @@ static int __mfc_otf_map_buf(struct mfc_ctx *ctx)
 						PTR_ERR(sgt));
 				return -EINVAL;
 			}
+			buf_addr->otf_buf_sgt[i] = sgt;
 			buf_addr->otf_daddr[i][0] = sg_dma_address(sgt->sgl);
 		}
 		if (IS_ERR_VALUE(buf_addr->otf_daddr[i][0])) {
@@ -150,6 +151,12 @@ static void __mfc_otf_unmap_buf(struct mfc_ctx *ctx)
 			buf_addr->otf_daddr[i][0] = 0;
 		}
 		if (buf_addr->otf_buf_attach[i]) {
+			if (buf_addr->otf_buf_sgt[i]) {
+				dma_buf_unmap_attachment(buf_addr->otf_buf_attach[i],
+							 buf_addr->otf_buf_sgt[i],
+							 DMA_BIDIRECTIONAL);
+				buf_addr->otf_buf_sgt[i] = NULL;
+			}
 			dma_buf_detach(buf_info->bufs[i], buf_addr->otf_buf_attach[i]);
 			buf_addr->otf_buf_attach[i] = 0;
 		}

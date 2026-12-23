@@ -5,6 +5,7 @@
 #include <linux/cpuidle.h>
 #include <linux/cpumask.h>
 #include <linux/cpu_pm.h>
+#include <linux/delay.h>
 #include <linux/init.h>
 #include <linux/io.h>
 #include <linux/ktime.h>
@@ -15,6 +16,7 @@
 #include <linux/reboot.h>
 #include <linux/slab.h>
 #include <linux/spinlock.h>
+#include <linux/suspend.h>
 #include <asm/cpuidle.h>
 #include <asm/memory.h>
 #include <asm/suspend.h>
@@ -25,6 +27,7 @@
 #define EXYNOS9610_CL0_CPU_CFG(n)	(0x2000 + ((n) * 0x80))
 #define EXYNOS9610_CL1_CPU_CFG(n)	(0x2200 + ((n) * 0x80))
 #define EXYNOS9610_CL1_SYS_PWR_REG	0x1424
+#define EXYNOS9610_CL1_CPUSEQ_STAT	0x24a4
 #define EXYNOS9610_CL1_CPUSEQ_OPT	0x24a8
 #define EXYNOS9610_CPU_PWR_MASK		0xfU
 #define EXYNOS9610_CPU_PWR_ON		0xfU
@@ -83,7 +86,7 @@ static bool exynos9610_pmu_cpu_off(unsigned int cpu, ktime_t next_wakeup)
 
 		cl1_next_wakeup[idx] = next_wakeup;
 		cl1_in_c2_mask |= BIT(idx);
-		if (READ_ONCE(cpd_enabled) &&
+		if (next_wakeup && READ_ONCE(cpd_enabled) &&
 		    cl1_in_c2_mask == 0xf && !cl1_cpd_active) {
 			ktime_t now = ktime_get();
 			s64 min_us = (s64)READ_ONCE(cpd_residency_us);
@@ -99,14 +102,22 @@ static bool exynos9610_pmu_cpu_off(unsigned int cpu, ktime_t next_wakeup)
 			}
 
 			if (all_sleep_long) {
-				val = readl_relaxed(pmu_base + EXYNOS9610_CL1_SYS_PWR_REG);
-				val &= ~EXYNOS9610_CPU_PWR_MASK;
-				writel_relaxed(val, pmu_base + EXYNOS9610_CL1_SYS_PWR_REG);
+				int tries;
 
-				val = readl_relaxed(pmu_base + EXYNOS9610_CL1_CPUSEQ_OPT);
+				val = readl(pmu_base + EXYNOS9610_CL1_SYS_PWR_REG);
+				val &= ~EXYNOS9610_CPU_PWR_MASK;
+				writel(val, pmu_base + EXYNOS9610_CL1_SYS_PWR_REG);
+
+				val = readl(pmu_base + EXYNOS9610_CL1_CPUSEQ_OPT);
 				val |= BIT(0);
 				val &= ~BIT(4);
-				writel_relaxed(val, pmu_base + EXYNOS9610_CL1_CPUSEQ_OPT);
+				writel(val, pmu_base + EXYNOS9610_CL1_CPUSEQ_OPT);
+
+				for (tries = 0; tries < 100; tries++) {
+					if (!(readl(pmu_base + EXYNOS9610_CL1_CPUSEQ_STAT) & BIT(0)))
+						break;
+					udelay(1);
+				}
 
 				cl1_cpd_active = true;
 				do_cpd = true;
@@ -126,17 +137,25 @@ static void exynos9610_pmu_cpu_on(unsigned int cpu)
 	raw_spin_lock_irqsave(&exynos9610_cpuidle_lock, flags);
 	if (cpu >= 4) {
 		if (cl1_cpd_active) {
-			writel_relaxed(0xffffffffU, cl1_shortstop);
+			int tries;
 
-			val = readl_relaxed(pmu_base + EXYNOS9610_CL1_CPUSEQ_OPT);
+			writel(0xffffffffU, cl1_shortstop);
+
+			val = readl(pmu_base + EXYNOS9610_CL1_CPUSEQ_OPT);
 			val |= BIT(4);
 			val &= ~BIT(0);
-			writel_relaxed(val, pmu_base + EXYNOS9610_CL1_CPUSEQ_OPT);
+			writel(val, pmu_base + EXYNOS9610_CL1_CPUSEQ_OPT);
 
-			val = readl_relaxed(pmu_base + EXYNOS9610_CL1_SYS_PWR_REG);
+			for (tries = 0; tries < 100; tries++) {
+				if (readl(pmu_base + EXYNOS9610_CL1_CPUSEQ_STAT) & BIT(0))
+					break;
+				udelay(1);
+			}
+
+			val = readl(pmu_base + EXYNOS9610_CL1_SYS_PWR_REG);
 			val &= ~EXYNOS9610_CPU_PWR_MASK;
 			val |= EXYNOS9610_CPU_PWR_ON;
-			writel_relaxed(val, pmu_base + EXYNOS9610_CL1_SYS_PWR_REG);
+			writel(val, pmu_base + EXYNOS9610_CL1_SYS_PWR_REG);
 
 			cl1_cpd_active = false;
 		}
@@ -180,12 +199,16 @@ static __cpuidle int exynos9610_enter_c2(struct cpuidle_device *dev,
 
 	do_cpd = exynos9610_pmu_cpu_off(dev->cpu, next);
 	if (do_cpd) {
+		unsigned long flags;
+
 		ret = cpu_suspend(EXYNOS9610_PSCI_CPD_PARAM,
 				  exynos9610_cpd_finisher);
+		raw_spin_lock_irqsave(&exynos9610_cpuidle_lock, flags);
 		if (ret)
 			cpd_fail++;
 		else
 			cpd_count++;
+		raw_spin_unlock_irqrestore(&exynos9610_cpuidle_lock, flags);
 	} else {
 		ret = psci_cpu_suspend_enter(EXYNOS9610_PSCI_C2_PARAM);
 	}
@@ -194,6 +217,53 @@ static __cpuidle int exynos9610_enter_c2(struct cpuidle_device *dev,
 	cpu_pm_exit();
 
 	return ret ? -1 : index;
+}
+
+static __cpuidle int exynos9610_enter_c2_s2idle(struct cpuidle_device *dev,
+						struct cpuidle_driver *drv,
+						int index)
+{
+	ktime_t next = 0;
+	bool do_cpd;
+	int ret;
+
+	if (dev->cpu == 0 || READ_ONCE(exynos9610_c2_disabled) ||
+	    !READ_ONCE(c2_enabled) ||
+	    (dev->cpu < 4 && !(READ_ONCE(c2_cl0_mask) & BIT(dev->cpu))) ||
+	    (dev->cpu >= 4 && !READ_ONCE(c2_cl1))) {
+		cpu_do_idle();
+		return 0;
+	}
+
+	if (dev->cpu >= 4)
+		next = 0;
+
+	ret = cpu_pm_enter();
+	if (ret) {
+		cpu_do_idle();
+		return 0;
+	}
+
+	do_cpd = exynos9610_pmu_cpu_off(dev->cpu, next);
+	if (do_cpd) {
+		unsigned long flags;
+
+		ret = cpu_suspend(EXYNOS9610_PSCI_CPD_PARAM,
+				  exynos9610_cpd_finisher);
+		raw_spin_lock_irqsave(&exynos9610_cpuidle_lock, flags);
+		if (ret)
+			cpd_fail++;
+		else
+			cpd_count++;
+		raw_spin_unlock_irqrestore(&exynos9610_cpuidle_lock, flags);
+	} else {
+		ret = psci_cpu_suspend_enter(EXYNOS9610_PSCI_C2_PARAM);
+	}
+	exynos9610_pmu_cpu_on(dev->cpu);
+
+	cpu_pm_exit();
+
+	return ret ? 0 : index;
 }
 
 static struct cpuidle_driver exynos9610_bootcl_driver = {
@@ -208,6 +278,7 @@ static struct cpuidle_driver exynos9610_bootcl_driver = {
 	},
 	.states[1] = {
 		.enter			= exynos9610_enter_c2,
+		.enter_s2idle		= exynos9610_enter_c2_s2idle,
 		.exit_latency		= 125,
 		.target_residency	= 750,
 		.flags			= CPUIDLE_FLAG_TIMER_STOP | CPUIDLE_FLAG_RCU_IDLE,
@@ -230,6 +301,7 @@ static struct cpuidle_driver exynos9610_nonbootcl_driver = {
 	},
 	.states[1] = {
 		.enter			= exynos9610_enter_c2,
+		.enter_s2idle		= exynos9610_enter_c2_s2idle,
 		.exit_latency		= 105,
 		.target_residency	= 2000,
 		.flags			= CPUIDLE_FLAG_TIMER_STOP | CPUIDLE_FLAG_RCU_IDLE,
@@ -256,6 +328,33 @@ static int exynos9610_cpuidle_reboot_nb(struct notifier_block *nb,
 
 static struct notifier_block exynos9610_reboot_notifier = {
 	.notifier_call = exynos9610_cpuidle_reboot_nb,
+};
+
+static int exynos9610_cpuidle_pm_nb(struct notifier_block *nb,
+				    unsigned long action, void *data)
+{
+	unsigned long flags;
+
+	switch (action) {
+	case PM_SUSPEND_PREPARE:
+		if (pm_suspend_target_state == PM_SUSPEND_MEM) {
+			WRITE_ONCE(exynos9610_c2_disabled, true);
+			raw_spin_lock_irqsave(&exynos9610_cpuidle_lock, flags);
+			cl1_in_c2_mask = 0;
+			cl1_cpd_active = false;
+			memset(cl1_next_wakeup, 0, sizeof(cl1_next_wakeup));
+			raw_spin_unlock_irqrestore(&exynos9610_cpuidle_lock, flags);
+		}
+		break;
+	case PM_POST_SUSPEND:
+		WRITE_ONCE(exynos9610_c2_disabled, false);
+		break;
+	}
+	return NOTIFY_DONE;
+}
+
+static struct notifier_block exynos9610_pm_notifier = {
+	.notifier_call = exynos9610_cpuidle_pm_nb,
 };
 
 static int __init exynos9610_cpuidle_init(void)
@@ -328,6 +427,7 @@ static int __init exynos9610_cpuidle_init(void)
 	}
 
 	register_reboot_notifier(&exynos9610_reboot_notifier);
+	register_pm_notifier(&exynos9610_pm_notifier);
 	pr_info("exynos9610-cpuidle: local C2 registered (cl0_mask=0x%x cl1=%d) opt: c0=0x%x c1=0x%x c4=0x%x nc0=0x%x nc1=0x%x\n",
 		c2_cl0_mask, c2_cl1,
 		readl_relaxed(pmu_base + 0x2008),

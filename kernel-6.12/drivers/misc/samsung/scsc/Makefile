@@ -16,8 +16,10 @@ ccflags-y += $(CONFIG_SAMSUNG_MAXWELL_EXTRA)
 obj-$(CONFIG_SCSC_LOG_COLLECTION) += scsc_log_collection.o
 scsc_log_collection-$(CONFIG_SCSC_LOG_COLLECTION) += scsc_log_collector.o scsc_log_collector_proc.o scsc_log_collector_mmap.o
 
-obj-$(CONFIG_SCSC_LOGRING) += scsc_logring.o
-scsc_logring-$(CONFIG_SCSC_LOGRING) += scsc_logring_main.o scsc_logring_ring.o scsc_logring_debugfs.o
+ifdef CONFIG_SCSC_LOGRING
+obj-$(CONFIG_SCSC_CORE) += scsc_logring.o
+scsc_logring-y += scsc_logring_main.o scsc_logring_ring.o scsc_logring_debugfs.o
+endif
 
 
 ifeq ($(CONFIG_SCSC_MXLOGGER), m)

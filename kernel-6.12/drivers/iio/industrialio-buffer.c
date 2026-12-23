@@ -773,7 +773,7 @@ static int iio_compute_scan_bytes(struct iio_dev *indio_dev,
 		if (length < 0)
 			return length;
 
-		bytes = ALIGN(bytes, length);
+		bytes = roundup(bytes, length);
 		bytes += length;
 		largest = max(largest, length);
 	}
@@ -783,12 +783,15 @@ static int iio_compute_scan_bytes(struct iio_dev *indio_dev,
 		if (length < 0)
 			return length;
 
-		bytes = ALIGN(bytes, length);
+		bytes = roundup(bytes, length);
 		bytes += length;
 		largest = max(largest, length);
 	}
 
-	bytes = ALIGN(bytes, largest);
+	if (!largest)
+		return 0;
+
+	bytes = roundup(bytes, largest);
 	return bytes;
 }
 
@@ -898,7 +901,8 @@ static int iio_verify_update(struct iio_dev *indio_dev,
 	unsigned int modes;
 
 	if (insert_buffer &&
-	    bitmap_empty(insert_buffer->scan_mask, masklength)) {
+	    bitmap_empty(insert_buffer->scan_mask, masklength) &&
+	    !insert_buffer->scan_timestamp) {
 		dev_dbg(&indio_dev->dev,
 			"At least one scan element must be enabled first\n");
 		return -EINVAL;

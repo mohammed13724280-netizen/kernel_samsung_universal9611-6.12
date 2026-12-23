@@ -673,6 +673,7 @@ int vmap_pages_range(unsigned long addr, unsigned long end,
 	flush_cache_vmap(addr, end);
 	return err;
 }
+EXPORT_SYMBOL_GPL(vmap_pages_range);
 
 static int check_sparse_vm_area(struct vm_struct *area, unsigned long start,
 				unsigned long end)
@@ -3334,6 +3335,7 @@ void vfree_atomic(const void *addr)
 	if (addr && llist_add((struct llist_node *)addr, &p->list))
 		schedule_work(&p->wq);
 }
+EXPORT_SYMBOL_GPL(vfree_atomic);
 
 /**
  * vfree - Release memory allocated by vmalloc()

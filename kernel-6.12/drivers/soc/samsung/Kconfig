@@ -77,7 +77,7 @@ config EXYNOS_REGULATOR_COUPLER
 	depends on ARCH_EXYNOS || COMPILE_TEST
 
 config EXYNOS9610_CPUHP
-	bool "Exynos 9610/9611 CPU hotplug power sequencing"
+	tristate "Exynos 9610/9611 CPU hotplug power sequencing"
 	depends on ARCH_EXYNOS || COMPILE_TEST
 	default ARCH_EXYNOS && ARM64
 	help
@@ -94,7 +94,7 @@ config EXYNOS9610_G3D_PD
 	  Power domain driver for the Mali-G72 power domain (PMU + 0x4060)
 	  on Exynos 9610/9611 SoCs.
 config EXYNOS_PM_QOS
-	bool "Exynos PM QoS constraint manager"
+	tristate "Exynos PM QoS constraint manager"
 	depends on ARCH_EXYNOS || COMPILE_TEST
 	default ARCH_EXYNOS && ARM64
 	help

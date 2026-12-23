@@ -718,9 +718,15 @@ static int fimc_is_resourcemgr_deinit_secure_mem(struct fimc_is_resourcemgr *res
 }
 #endif
 
+#ifdef MODULE
+extern struct vm_struct fimc_is_lib_vm;
+extern struct vm_struct fimc_is_heap_vm;
+extern struct vm_struct fimc_is_heap_rta_vm;
+#else
 static struct vm_struct fimc_is_lib_vm;
 static struct vm_struct fimc_is_heap_vm;
 static struct vm_struct fimc_is_heap_rta_vm;
+#endif
 #ifdef CONFIG_UH_RKP
 static struct vm_struct fimc_lib_vm_for_rkp;
 #endif
@@ -807,6 +813,7 @@ static int __init fimc_is_reserved_mem_setup(struct reserved_mem *rmem)
 }
 RESERVEDMEM_OF_DECLARE(fimc_is_lib, "exynos,fimc_is_lib", fimc_is_reserved_mem_setup);
 #else
+#ifndef MODULE
 static int __init fimc_is_lib_mem_alloc(char *str)
 {
 	ulong addr = 0;
@@ -868,6 +875,7 @@ static int __init fimc_is_lib_mem_alloc(char *str)
 }
 __setup("reserve-fimc=", fimc_is_lib_mem_alloc);
 #endif
+#endif
 
 static int fimc_is_lib_mem_map(void)
 {
@@ -889,6 +897,8 @@ static int fimc_is_lib_mem_map(void)
 
 	page_size = fimc_is_lib_vm.size / PAGE_SIZE;
 	pages = kzalloc(sizeof(struct page*) * page_size, GFP_KERNEL);
+	if (!pages)
+		return -ENOMEM;
 	page = phys_to_page(fimc_is_lib_vm.phys_addr);
 
 	for (i = 0; i < page_size; i++)
@@ -920,6 +930,9 @@ static int fimc_is_heap_mem_map(struct fimc_is_resourcemgr *resourcemgr,
 	struct page **pages = vmalloc(sizeof(struct page *) * npages);
 	struct page **tmp = pages;
 
+	if (!pages)
+		return -ENOMEM;
+
 	pb = CALL_PTR_MEMOP(mem, alloc, mem->default_ctx, heap_size, NULL, 0);
 	if (IS_ERR_OR_NULL(pb)) {
 		err("failed to allocate buffer for HEAP");
@@ -933,7 +946,13 @@ static int fimc_is_heap_mem_map(struct fimc_is_resourcemgr *resourcemgr,
 		int npages_this_entry = PAGE_ALIGN(sg->length) / PAGE_SIZE;
 		struct page *page = sg_page(sg);
 
-		BUG_ON(i >= npages);
+		if ((tmp - pages) + npages_this_entry > npages) {
+			err("heap page count overflow (%ld + %d > %d)",
+				(long)(tmp - pages), npages_this_entry, npages);
+			vfree(pages);
+			CALL_VOID_BUFOP(pb, free, pb);
+			return -ENOMEM;
+		}
 
 		for (j = 0; j < npages_this_entry; j++)
 			*(tmp++) = page++;

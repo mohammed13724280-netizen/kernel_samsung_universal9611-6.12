@@ -255,7 +255,7 @@ static void pafstat_tasklet_fwin_stat(unsigned long data)
 		curr_set, curr_regs);
 }
 
-static void pafstat_worker_fwin_stat(struct work_struct *work)
+static __nocfi void pafstat_worker_fwin_stat(struct work_struct *work)
 {
 	struct fimc_is_pafstat *pafstat;
 	struct fimc_is_module_enum *module;
@@ -540,7 +540,7 @@ int pafstat_unregister_notifier(struct v4l2_subdev *subdev, enum itf_vc_stat_typ
 	return 0;
 }
 
-void pafstat_notify(struct v4l2_subdev *subdev, unsigned int type, void *data)
+__nocfi void pafstat_notify(struct v4l2_subdev *subdev, unsigned int type, void *data)
 {
 	struct fimc_is_pafstat *pafstat;
 	struct paf_action *pa, *temp;
@@ -1041,7 +1041,11 @@ static struct platform_driver sensor_paf_pafstat_platform_driver = {
 	}
 };
 
+#ifdef MODULE
+int __init sensor_paf_pafstat_init(void)
+#else
 static int __init sensor_paf_pafstat_init(void)
+#endif
 {
 	int ret;
 
@@ -1052,4 +1056,6 @@ static int __init sensor_paf_pafstat_init(void)
 
 	return ret;
 }
+#ifndef MODULE
 late_initcall_sync(sensor_paf_pafstat_init);
+#endif

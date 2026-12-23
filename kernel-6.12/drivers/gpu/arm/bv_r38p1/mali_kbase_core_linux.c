@@ -4573,6 +4573,7 @@ int power_control_init(struct kbase_device *kbdev)
 				"Failed to prepare and enable clock (%d)\n",
 				err);
 			clk_put(kbdev->clocks[i]);
+			kbdev->clocks[i] = NULL;
 			break;
 		}
 	}
@@ -5463,6 +5464,8 @@ int kbase_backend_devfreq_init(struct kbase_device *kbdev)
 	/* Devfreq uses hardware counters, so must be initialized after it. */
 	int err = kbase_devfreq_init(kbdev);
 
+	if (err == -EPROBE_DEFER)
+		return err;
 	if (err)
 		dev_err(kbdev->dev, "Continuing without devfreq\n");
 #endif /* CONFIG_MALI_DEVFREQ */

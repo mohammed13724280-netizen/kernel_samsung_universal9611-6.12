@@ -121,7 +121,6 @@ static int pm_callback_power_on(struct kbase_device *kbdev)
 #endif /* MALI_USE_CSF */
 
 	kbase_exynos_qos_update(kbdev->current_nominal_freq);
-	kbase_exynos_qos_egl_boost();
 
 	return ret;
 }

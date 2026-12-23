@@ -351,8 +351,9 @@ int pr_buffer(const char *tag, const char *data, size_t data_len,
 	dump2hex(str, (len ? len * 3 : 1), data, len);
 
 	/* don't change this printk to mif_debug for print this as level7 */
-	return pr_info("%s: %s(%ld): %s%s\n", MIF_TAG, tag, (long)data_len,
+	pr_info_ratelimited("%s: %s(%ld): %s%s\n", MIF_TAG, tag, (long)data_len,
 			str, (len == data_len) ? "" : " ...");
+	return 0;
 }
 
 /* flow control CM from CP, it use in serial devices */
@@ -1137,7 +1138,7 @@ void mif_disable_irq_sync(struct modem_irq *irq)
 	spin_unlock(&irq->lock);
 
 	disable_irq(irq->num);
-	enable_irq_wake(irq->num);
+	disable_irq_wake(irq->num);
 
 	spin_lock(&irq->lock);
 	irq->active = false;

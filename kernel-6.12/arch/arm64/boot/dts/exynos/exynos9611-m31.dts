@@ -61,10 +61,12 @@
 
 		el2_code@87000000 {
 			reg = <0x0 0x87000000 0x200000>;
+			no-map;
 		};
 
 		el2_earlymem@97de00000 {
 			reg = <0x9 0x7de00000 0x2200000>;
+			no-map;
 		};
 
 		sec_debug_magic@80000000 {
@@ -77,12 +79,12 @@
 			no-map;
 		};
 
-		camera_contig@db900000 {
+		camera_contig: camera_contig@db900000 {
 			reg = <0x0 0xdb900000 0x700000>;
 			no-map;
 		};
 
-		secure_camera@e1900000 {
+		secure_camera: secure_camera@e1900000 {
 			reg = <0x0 0xe1900000 0x2000000>;
 			no-map;
 		};
@@ -141,14 +143,6 @@
 			compatible = "exynos,chub_rmem";
 			reg = <0x0 0xfd000000 0x80000>;
 		};
-
-		secure_camera: secure_camera@0xE1900000 {
-			reg = <0x0 0xE1900000 0x2000000>;
-		};
-
-		camera_contig: camera_contig@0xDB900000 {
-			reg = <0x0 0xDB900000 0x700000>;
-		};
 	};
 
 	gpio-keys {
@@ -161,14 +155,12 @@
 			label = "Volume Up";
 			linux,code = <KEY_VOLUMEUP>;
 			gpios = <&gpa1 5 GPIO_ACTIVE_LOW>;
-			wakeup-source;
 		};
 
 		volume-down {
 			label = "Volume Down";
 			linux,code = <KEY_VOLUMEDOWN>;
 			gpios = <&gpa1 6 GPIO_ACTIVE_LOW>;
-			wakeup-source;
 		};
 
 		power {
@@ -873,6 +865,13 @@
 		samsung,pin-drv = <0>;
 	};
 
+	pmic_irq: pmic-irq-pins {
+		samsung,pins = "gpa2-0";
+		samsung,pin-function = <0xf>;
+		samsung,pin-pud = <3>;
+		samsung,pin-drv = <3>;
+	};
+
 	attn_irq: attn-irq-pins {
 		samsung,pins = "gpa0-0";
 		samsung,pin-function = <0xf>;
@@ -1361,4 +1360,10 @@
 		realtek,regulator_3v3 = <&l40_reg>;
 		realtek,rek-first-playback;
 	};
+};
+
+&s2mpu09_rtc {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pmic_irq>;
+	interrupts-extended = <&gpa2 0 IRQ_TYPE_LEVEL_LOW>;
 };

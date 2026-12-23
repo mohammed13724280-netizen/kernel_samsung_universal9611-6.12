@@ -1891,7 +1891,7 @@ static const struct of_device_id sensor_cis_4ha_match[] = {
 	},
 	{},
 };
-MODULE_DEVICE_TABLE(of, exynos_fimc_is_cis_4ha_match);
+MODULE_DEVICE_TABLE(of, sensor_cis_4ha_match);
 
 static const struct i2c_device_id sensor_cis_4ha_idt[] = {
 	{ SENSOR_NAME, 0 },
@@ -1909,7 +1909,11 @@ static struct i2c_driver sensor_cis_4ha_driver = {
 	.id_table = sensor_cis_4ha_idt
 };
 
+#ifdef MODULE
+int __init sensor_cis_4ha_init(void)
+#else
 static int __init sensor_cis_4ha_init(void)
+#endif
 {
 	int ret;
 
@@ -1920,5 +1924,7 @@ static int __init sensor_cis_4ha_init(void)
 
 	return ret;
 }
+#ifndef MODULE
 late_initcall_sync(sensor_cis_4ha_init);
+#endif
 

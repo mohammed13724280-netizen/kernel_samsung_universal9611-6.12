@@ -240,13 +240,13 @@ struct kbase_ipa_model *kbase_ipa_init_model(struct kbase_device *kbdev,
 			"init of power model \'%s\' returned error %d\n",
 			ops->name, err);
 		kfree(model);
-		return NULL;
+		return err == -EPROBE_DEFER ? ERR_PTR(err) : NULL;
 	}
 
 	err = kbase_ipa_model_recalculate(model);
 	if (err) {
 		kbase_ipa_term_model(model);
-		return NULL;
+		return err == -EPROBE_DEFER ? ERR_PTR(err) : NULL;
 	}
 
 	return model;
@@ -285,8 +285,8 @@ int kbase_ipa_init(struct kbase_device *kbdev)
 	ops = kbase_ipa_model_ops_find(kbdev, KBASE_IPA_FALLBACK_MODEL_NAME);
 
 	default_model = kbase_ipa_init_model(kbdev, ops);
-	if (!default_model) {
-		err = -EINVAL;
+	if (IS_ERR_OR_NULL(default_model)) {
+		err = IS_ERR(default_model) ? PTR_ERR(default_model) : -EINVAL;
 		goto end;
 	}
 
@@ -313,6 +313,13 @@ int kbase_ipa_init(struct kbase_device *kbdev)
 	if (strcmp(KBASE_IPA_FALLBACK_MODEL_NAME, model_name) != 0) {
 		ops = kbase_ipa_model_ops_find(kbdev, model_name);
 		kbdev->ipa.configured_model = kbase_ipa_init_model(kbdev, ops);
+		if (IS_ERR(kbdev->ipa.configured_model)) {
+			err = PTR_ERR(kbdev->ipa.configured_model);
+			kbdev->ipa.configured_model = NULL;
+			if (err == -EPROBE_DEFER)
+				goto end;
+			err = 0;
+		}
 		if (!kbdev->ipa.configured_model) {
 			dev_warn(kbdev->dev,
 				"Failed to initialize ipa-model: \'%s\'\n"

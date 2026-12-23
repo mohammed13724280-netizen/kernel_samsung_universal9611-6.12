@@ -148,6 +148,7 @@ static int gpu_clk_data_init(struct kbase_device *kbdev,
 	if (ret) {
 		dev_err(kbdev->dev, "Failed to register notifier for clock enumerated at index %u", index);
 		kfree(clk_data);
+		clk_rtm->clks[index] = NULL;
 	}
 
 	return ret;

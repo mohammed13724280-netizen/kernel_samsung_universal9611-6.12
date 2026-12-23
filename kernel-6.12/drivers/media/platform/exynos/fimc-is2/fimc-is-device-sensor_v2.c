@@ -1051,7 +1051,14 @@ static int fimc_is_sensor_notify_by_fstr(struct fimc_is_device_sensor *device, v
 	fcount = *(u32 *)arg;
 
 	if (device->instant_cnt) {
-		device->instant_cnt--;
+		u32 dec = 1;
+
+		if (device->last_instant_fcount &&
+		    fcount > device->last_instant_fcount)
+			dec = min_t(u32, fcount - device->last_instant_fcount,
+				    device->instant_cnt);
+		device->last_instant_fcount = fcount;
+		device->instant_cnt -= dec;
 		if (device->instant_cnt == 0)
 			wake_up(&device->instant_wait);
 	}
@@ -2953,7 +2960,7 @@ int fimc_is_sensor_g_csis_error(struct fimc_is_device_sensor *device)
 	return errorCode;
 }
 
-int fimc_is_sensor_register_itf(struct fimc_is_device_sensor *device)
+__nocfi int fimc_is_sensor_register_itf(struct fimc_is_device_sensor *device)
 {
 	int ret = 0;
 	struct v4l2_subdev *subdev = NULL;
@@ -3384,6 +3391,7 @@ int fimc_is_sensor_front_start(struct fimc_is_device_sensor *device,
 	memset(device->timestamp, 0x0, FIMC_IS_TIMESTAMP_HASH_KEY * sizeof(u64));
 	memset(device->timestampboot, 0x0, FIMC_IS_TIMESTAMP_HASH_KEY * sizeof(u64));
 	device->instant_cnt = instant_cnt;
+	device->last_instant_fcount = 0;
 	subdev_csi = device->subdev_csi;
 	subdev_module = device->subdev_module;
 	if (!subdev_module) {
@@ -3933,7 +3941,11 @@ static struct platform_driver fimc_is_sensor_driver = {
 };
 #endif
 
+#ifdef MODULE
+int __init fimc_is_sensor_init(void)
+#else
 static int __init fimc_is_sensor_init(void)
+#endif
 {
 	int ret;
 
@@ -3944,7 +3956,9 @@ static int __init fimc_is_sensor_init(void)
 
 	return ret;
 }
+#ifndef MODULE
 device_initcall_sync(fimc_is_sensor_init);
+#endif
 
 MODULE_AUTHOR("Teahyung Kim<tkon.kim@samsung.com>");
 MODULE_DESCRIPTION("Exynos FIMC_IS_SENSOR driver");

@@ -154,6 +154,7 @@ struct abox_data *abox_get_abox_data(void)
 {
 	return p_abox_data;
 }
+EXPORT_SYMBOL_GPL(abox_get_abox_data);
 
 static int abox_iommu_fault_handler(
 		struct iommu_domain *domain, struct device *dev,
@@ -3714,6 +3715,7 @@ int abox_request_cpu_gear_sync(struct device *dev, struct abox_data *data,
 	abox_cpu_gear_barrier(data);
 	return ret;
 }
+EXPORT_SYMBOL_GPL(abox_request_cpu_gear_sync);
 
 void abox_clear_cpu_gear_requests(struct device *dev, struct abox_data *data)
 {
@@ -3772,15 +3774,15 @@ int abox_request_int_freq(struct device *dev, struct abox_data *data,
 			request->id != id; request++) {
 	}
 
-	request->value = int_freq;
-	wmb(); /* value is read after id in reading function */
-	request->id = id;
-
 	if (request - data->int_requests >= ARRAY_SIZE(data->int_requests)) {
 		dev_err(dev, "%s: out of index. id=%x, int_freq=%u\n", __func__,
 				id, int_freq);
 		return -ENOMEM;
 	}
+
+	request->value = int_freq;
+	wmb(); /* value is read after id in reading function */
+	request->id = id;
 
 	schedule_work(&data->change_int_freq_work);
 
@@ -3829,15 +3831,15 @@ static int abox_request_mif_freq(struct device *dev, struct abox_data *data,
 			request->id != id; request++) {
 	}
 
-	request->value = mif_freq;
-	wmb(); /* value is read after id in reading function */
-	request->id = id;
-
 	if (request - data->mif_requests >= ARRAY_SIZE(data->mif_requests)) {
 		dev_err(dev, "%s: out of index. id=%x, mif_freq=%u\n", __func__,
 				id, mif_freq);
 		return -ENOMEM;
 	}
+
+	request->value = mif_freq;
+	wmb(); /* value is read after id in reading function */
+	request->id = id;
 
 	schedule_work(&data->change_mif_freq_work);
 
@@ -3888,6 +3890,12 @@ int abox_request_lit_freq(struct device *dev, struct abox_data *data,
 			request->id && request->id != id; request++) {
 	}
 
+	if (request - data->lit_requests >= ARRAY_SIZE(data->lit_requests)) {
+		dev_err(dev, "%s: out of index. id=%x, freq=%u\n",
+				__func__, id, freq);
+		return -ENOMEM;
+	}
+
 	if ((request->id == id) && (request->value == freq))
 		return 0;
 
@@ -3896,12 +3904,6 @@ int abox_request_lit_freq(struct device *dev, struct abox_data *data,
 	request->id = id;
 
 	dev_info(dev, "%s(%x, %u)\n", __func__, id, freq);
-
-	if (request - data->lit_requests >= ARRAY_SIZE(data->lit_requests)) {
-		dev_err(dev, "%s: out of index. id=%x, freq=%u\n",
-				__func__, id, freq);
-		return -ENOMEM;
-	}
 
 	schedule_work(&data->change_lit_freq_work);
 
@@ -3952,6 +3954,12 @@ int abox_request_big_freq(struct device *dev, struct abox_data *data,
 			request->id && request->id != id; request++) {
 	}
 
+	if (request - data->big_requests >= ARRAY_SIZE(data->big_requests)) {
+		dev_err(dev, "%s: out of index. id=%x, freq=%u\n",
+				__func__, id, freq);
+		return -ENOMEM;
+	}
+
 	if ((request->id == id) && (request->value == freq))
 		return 0;
 
@@ -3960,12 +3968,6 @@ int abox_request_big_freq(struct device *dev, struct abox_data *data,
 	request->value = freq;
 	wmb(); /* value is read after id in reading function */
 	request->id = id;
-
-	if (request - data->big_requests >= ARRAY_SIZE(data->big_requests)) {
-		dev_err(dev, "%s: out of index. id=%x, freq=%u\n",
-				__func__, id, freq);
-		return -ENOMEM;
-	}
 
 	schedule_work(&data->change_big_freq_work);
 
@@ -5777,6 +5779,33 @@ error:
 	return ret;
 }
 
+static void abox_clear_qos_requests(struct abox_data *data)
+{
+	memset(data->int_requests, 0, sizeof(data->int_requests));
+	memset(data->mif_requests, 0, sizeof(data->mif_requests));
+	memset(data->lit_requests, 0, sizeof(data->lit_requests));
+	memset(data->big_requests, 0, sizeof(data->big_requests));
+
+	flush_work(&data->change_int_freq_work);
+	flush_work(&data->change_mif_freq_work);
+	flush_work(&data->change_lit_freq_work);
+	flush_work(&data->change_big_freq_work);
+
+	data->int_freq = 0;
+	data->mif_freq = 0;
+	data->lit_freq = 0;
+	data->big_freq = 0;
+
+	exynos_pm_qos_update_request(&abox_pm_qos_int, 0);
+	exynos_pm_qos_update_request(&abox_pm_qos_mif, 0);
+#ifdef PM_QOS_CLUSTER0_FREQ_MIN
+	exynos_pm_qos_update_request(&abox_pm_qos_lit, 0);
+#endif
+#ifdef PM_QOS_CLUSTER1_FREQ_MIN
+	exynos_pm_qos_update_request(&abox_pm_qos_big, 0);
+#endif
+}
+
 static int abox_disable(struct device *dev)
 {
 	struct platform_device *pdev = to_platform_device(dev);
@@ -5791,6 +5820,7 @@ static int abox_disable(struct device *dev)
 	data->calliope_state = CALLIOPE_DISABLING;
 	abox_cache_components(dev, data);
 	abox_clear_l2c_requests(dev, data);
+	abox_clear_qos_requests(data);
 	flush_work(&data->boot_done_work);
 	flush_work(&data->l2c_work);
 	if (state != CALLIOPE_DISABLED)
@@ -6546,8 +6576,6 @@ static struct platform_driver samsung_abox_driver = {
 	},
 };
 
-module_platform_driver(samsung_abox_driver);
-
 static int __init samsung_abox_late_initcall(void)
 {
 	pr_info("%s\n", __func__);
@@ -6561,7 +6589,88 @@ static int __init samsung_abox_late_initcall(void)
 
 	return 0;
 }
+
+#ifdef MODULE
+extern struct platform_driver samsung_abox_debug_driver;
+extern struct platform_driver samsung_abox_dump_driver;
+extern struct platform_driver samsung_abox_gic_driver;
+extern struct platform_driver samsung_abox_rdma_driver;
+extern struct platform_driver samsung_abox_wdma_driver;
+extern struct platform_driver samsung_abox_if_driver;
+extern struct platform_driver samsung_abox_effect_driver;
+extern struct platform_driver samsung_abox_vss_driver;
+extern struct platform_driver samsung_abox_vdma_driver;
+extern struct platform_driver samsung_abox_bt_driver;
+#if IS_ENABLED(CONFIG_SEC_SND_SYNCHRONIZED_IPC_RICHTEK)
+extern struct platform_driver samsung_abox_synchronized_ipc_driver;
+#endif
+extern int samsung_abox_dump_late_initcall(void);
+extern int samsung_abox_log_late_initcall(void);
+extern int samsung_abox_vdma_initcall(void);
+
+static struct platform_driver * const abox_sub_drivers[] = {
+	&samsung_abox_gic_driver,
+	&samsung_abox_driver,
+	&samsung_abox_debug_driver,
+	&samsung_abox_dump_driver,
+	&samsung_abox_rdma_driver,
+	&samsung_abox_wdma_driver,
+	&samsung_abox_if_driver,
+	&samsung_abox_effect_driver,
+	&samsung_abox_vss_driver,
+	&samsung_abox_vdma_driver,
+	&samsung_abox_bt_driver,
+#if IS_ENABLED(CONFIG_SEC_SND_SYNCHRONIZED_IPC_RICHTEK)
+	&samsung_abox_synchronized_ipc_driver,
+#endif
+};
+
+#if IS_ENABLED(CONFIG_SND_SOC_SAMSUNG_AUDIO)
+extern int sec_audio_debug_init(void);
+extern void sec_audio_debug_exit(void);
+extern int sec_audio_sysfs_init(void);
+extern void sec_audio_sysfs_exit(void);
+#endif
+static int __init samsung_abox_init(void)
+{
+	int ret, i;
+
+#if IS_ENABLED(CONFIG_SND_SOC_SAMSUNG_AUDIO)
+	sec_audio_debug_init();
+	sec_audio_sysfs_init();
+#endif
+	for (i = 0; i < ARRAY_SIZE(abox_sub_drivers); i++) {
+		ret = platform_driver_register(abox_sub_drivers[i]);
+		if (ret) {
+			while (--i >= 0)
+				platform_driver_unregister(abox_sub_drivers[i]);
+			return ret;
+		}
+	}
+	samsung_abox_dump_late_initcall();
+	samsung_abox_log_late_initcall();
+	samsung_abox_vdma_initcall();
+	return samsung_abox_late_initcall();
+}
+
+static void __exit samsung_abox_exit(void)
+{
+	int i;
+
+	for (i = ARRAY_SIZE(abox_sub_drivers) - 1; i >= 0; i--)
+		platform_driver_unregister(abox_sub_drivers[i]);
+#if IS_ENABLED(CONFIG_SND_SOC_SAMSUNG_AUDIO)
+	sec_audio_sysfs_exit();
+	sec_audio_debug_exit();
+#endif
+}
+module_init(samsung_abox_init);
+module_exit(samsung_abox_exit);
+MODULE_IMPORT_NS(DMA_BUF);
+#else
+module_platform_driver(samsung_abox_driver);
 late_initcall(samsung_abox_late_initcall);
+#endif
 
 /* Module information */
 MODULE_AUTHOR("Gyeongtaek Lee, <gt82.lee@samsung.com>");

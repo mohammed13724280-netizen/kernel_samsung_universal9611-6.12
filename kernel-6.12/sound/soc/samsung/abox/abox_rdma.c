@@ -2080,7 +2080,7 @@ static const struct dev_pm_ops samsung_abox_rdma_pm = {
 			abox_rdma_runtime_resume, NULL)
 };
 
-static struct platform_driver samsung_abox_rdma_driver = {
+struct platform_driver samsung_abox_rdma_driver = {
 	.probe  = samsung_abox_rdma_probe,
 	.remove = samsung_abox_rdma_remove,
 	.driver = {
@@ -2091,7 +2091,9 @@ static struct platform_driver samsung_abox_rdma_driver = {
 	},
 };
 
+#ifndef MODULE
 module_platform_driver(samsung_abox_rdma_driver);
+#endif
 
 /* Module information */
 MODULE_AUTHOR("Gyeongtaek Lee, <gt82.lee@samsung.com>");

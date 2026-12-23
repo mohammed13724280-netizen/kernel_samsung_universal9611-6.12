@@ -45,7 +45,8 @@ config ARM_PSCI_CPUIDLE_DOMAIN
 
 config ARM_EXYNOS9610_CPUIDLE
 	bool "Exynos 9610/9611 local C2 CPU idle driver"
-	depends on ARM64 && ARM_PSCI_FW && CPU_IDLE_MULTIPLE_DRIVERS
+	depends on ARM64 && ARM_PSCI_FW
+	select CPU_IDLE_MULTIPLE_DRIVERS
 	select CPU_PM
 	help
 	  Select this to enable local core C2 power-gating cpuidle on

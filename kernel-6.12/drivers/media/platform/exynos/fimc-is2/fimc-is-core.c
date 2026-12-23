@@ -1221,7 +1221,7 @@ static int fimc_is_probe(struct platform_device *pdev)
 		ret = fimc_is_parse_dt(pdev);
 		if (ret) {
 			err("fimc_is_parse_dt is fail(%d)", ret);
-			return ret;
+			goto p_err1;
 		}
 
 		pdata = dev_get_platdata(&pdev->dev);
@@ -1907,7 +1907,63 @@ void fimc_is_fpsimd_put(void)
 		kernel_neon_end();
 }
 
+#ifdef MODULE
+extern struct spi_driver fimc_is_spi0_driver;
+extern struct spi_driver fimc_is_spi1_driver;
+extern struct i2c_driver actuator_dw9817_driver;
+extern int sensor_eeprom_load(void);
+extern void sensor_eeprom_unload(void);
+extern int fimc_is_sensor_module_gw1_init(void);
+extern int fimc_is_sensor_module_4ha_init(void);
+extern int fimc_is_sensor_module_gc5035_init(void);
+extern int fimc_is_sensor_module_imx616_init(void);
+extern int fimc_is_sensor_init(void);
+extern int sensor_cis_4ha_init(void);
+extern int sensor_cis_imx616_init(void);
+extern int sensor_cis_gw1_init(void);
+extern int sensor_cis_gc5035_init(void);
+extern int sensor_flash_sm5713_init(void);
+extern int sensor_paf_pafstat_init(void);
+
+static int __init fimc_is_module_init(void)
+{
+	int ret;
+
+	ret = platform_driver_register(&fimc_is_driver);
+	if (ret)
+		return ret;
+	spi_register_driver(&fimc_is_spi0_driver);
+	spi_register_driver(&fimc_is_spi1_driver);
+	i2c_add_driver(&actuator_dw9817_driver);
+	sensor_eeprom_load();
+	fimc_is_sensor_init();
+	sensor_cis_4ha_init();
+	sensor_cis_imx616_init();
+	sensor_cis_gw1_init();
+	sensor_cis_gc5035_init();
+	sensor_flash_sm5713_init();
+	sensor_paf_pafstat_init();
+	fimc_is_sensor_module_gw1_init();
+	fimc_is_sensor_module_4ha_init();
+	fimc_is_sensor_module_gc5035_init();
+	fimc_is_sensor_module_imx616_init();
+	return 0;
+}
+
+static void __exit fimc_is_module_exit(void)
+{
+	sensor_eeprom_unload();
+	i2c_del_driver(&actuator_dw9817_driver);
+	spi_unregister_driver(&fimc_is_spi1_driver);
+	spi_unregister_driver(&fimc_is_spi0_driver);
+	platform_driver_unregister(&fimc_is_driver);
+}
+module_init(fimc_is_module_init);
+module_exit(fimc_is_module_exit);
+MODULE_IMPORT_NS(DMA_BUF);
+#else
 builtin_platform_driver(fimc_is_driver);
+#endif
 
 MODULE_AUTHOR("Gilyeon im<kilyeon.im@samsung.com>");
 MODULE_DESCRIPTION("Exynos FIMC_IS2 driver");

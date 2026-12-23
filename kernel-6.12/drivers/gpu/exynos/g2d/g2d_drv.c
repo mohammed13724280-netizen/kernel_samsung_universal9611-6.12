@@ -1092,3 +1092,6 @@ static struct platform_driver g2d_driver = {
 };
 
 module_platform_driver(g2d_driver);
+
+MODULE_LICENSE("GPL");
+MODULE_IMPORT_NS(DMA_BUF);

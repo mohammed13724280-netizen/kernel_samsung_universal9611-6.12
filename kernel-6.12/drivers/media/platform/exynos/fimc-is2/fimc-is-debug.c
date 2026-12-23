@@ -759,9 +759,10 @@ static ssize_t isfw_debug_read(struct file *file, char __user *user_buf,
 		ret = copy_to_user(user_buf, read_ptr, read_cnt1);
 		if (ret) {
 			err("[DBG] failed copying %d bytes of debug log\n", ret);
-			return ret;
+			return -EFAULT;
 		}
 		fimc_is_debug.read_vptr += read_cnt1;
+		user_buf += read_cnt1;
 		buf_vptr -= read_cnt1;
 	}
 
@@ -780,7 +781,7 @@ static ssize_t isfw_debug_read(struct file *file, char __user *user_buf,
 		ret = copy_to_user(user_buf, read_ptr, read_cnt2);
 		if (ret) {
 			err("[DBG] failed copying %d bytes of debug log\n", ret);
-			return ret;
+			return -EFAULT;
 		}
 		fimc_is_debug.read_vptr += read_cnt2;
 		buf_vptr -= read_cnt2;
@@ -828,9 +829,10 @@ static ssize_t isfw_debug_read(struct file *file, char __user *user_buf,
 		ret = copy_to_user(user_buf, read_ptr, read_cnt1);
 		if (ret) {
 			err("[DBG] failed copying %d bytes of debug log\n", ret);
-			return ret;
+			return -EFAULT;
 		}
 		fimc_is_debug.read_vptr += read_cnt1;
+		user_buf += read_cnt1;
 		buf_vptr -= read_cnt1;
 	}
 
@@ -849,7 +851,7 @@ static ssize_t isfw_debug_read(struct file *file, char __user *user_buf,
 		ret = copy_to_user(user_buf, read_ptr, read_cnt2);
 		if (ret) {
 			err("[DBG] failed copying %d bytes of debug log\n", ret);
-			return ret;
+			return -EFAULT;
 		}
 		fimc_is_debug.read_vptr += read_cnt2;
 		buf_vptr -= read_cnt2;
@@ -880,9 +882,9 @@ void fimc_is_dbg_print(char *fmt, ...)
 	va_list ap;
 
 	va_start(ap, fmt);
-	vsprintf(buf, fmt, ap);
+	vsnprintf(buf, sizeof(buf), fmt, ap);
 	va_end(ap);
-	seq_printf(seq_f, buf);
+	seq_printf(seq_f, "%s", buf);
 }
 
 static int fimc_is_event_show(struct seq_file *s, void *unused)

@@ -231,7 +231,7 @@ static const struct of_device_id exynos_fimc_is_spi_match[] = {
 };
 MODULE_DEVICE_TABLE(of, exynos_fimc_is_spi_match);
 
-static struct spi_driver fimc_is_spi0_driver = {
+struct spi_driver fimc_is_spi0_driver = {
 	.driver = {
 		.name = "fimc_is_spi0",
 		.bus = &spi_bus_type,
@@ -242,9 +242,11 @@ static struct spi_driver fimc_is_spi0_driver = {
 	.remove	= fimc_is_spi_remove,
 };
 
+#ifndef MODULE
 module_spi_driver(fimc_is_spi0_driver);
+#endif
 
-static struct spi_driver fimc_is_spi1_driver = {
+struct spi_driver fimc_is_spi1_driver = {
 	.driver = {
 		.name = "fimc_is_spi1",
 		.bus = &spi_bus_type,
@@ -255,7 +257,9 @@ static struct spi_driver fimc_is_spi1_driver = {
 	.remove = fimc_is_spi_remove,
 };
 
+#ifndef MODULE
 module_spi_driver(fimc_is_spi1_driver);
+#endif
 #endif
 MODULE_DESCRIPTION("FIMC-IS SPI driver");
 MODULE_LICENSE("GPL");

@@ -177,6 +177,8 @@ static void kbase_exynos_platform_term(struct kbase_device *kbdev)
 		freq_qos_remove_request(&big_qos);
 		big_qos_ready = false;
 	}
+	if (exynos_pm_qos_request_active(&mif_qos))
+		exynos_pm_qos_remove_request(&mif_qos);
 	mutex_unlock(&exynos_qos_lock);
 }
 

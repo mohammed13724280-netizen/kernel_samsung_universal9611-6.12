@@ -296,7 +296,7 @@ static const struct of_device_id samsung_abox_effect_match[] = {
 };
 MODULE_DEVICE_TABLE(of, samsung_abox_effect_match);
 
-static struct platform_driver samsung_abox_effect_driver = {
+struct platform_driver samsung_abox_effect_driver = {
 	.probe  = samsung_abox_effect_probe,
 	.remove = samsung_abox_effect_remove,
 	.driver = {
@@ -307,7 +307,9 @@ static struct platform_driver samsung_abox_effect_driver = {
 	},
 };
 
+#ifndef MODULE
 module_platform_driver(samsung_abox_effect_driver);
+#endif
 
 MODULE_AUTHOR("Gyeongtaek Lee, <gt82.lee@samsung.com>");
 MODULE_DESCRIPTION("Samsung ASoC A-Box Effect Driver");

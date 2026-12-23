@@ -1183,11 +1183,13 @@ static int __mfc_register_resource(struct platform_device *pdev, struct mfc_dev 
 
 	dev->sysmmu0_base = of_iomap(iommu, 0);
 	if (dev->sysmmu0_base == NULL) {
+		of_node_put(iommu);
 		dev_err(&pdev->dev, "failed to ioremap sysmmu0 address region\n");
 		goto err_ioremap_mmu0;
 	}
 
 	dev->sysmmu1_base = of_iomap(iommu, 1);
+	of_node_put(iommu);
 	if (dev->sysmmu1_base == NULL) {
 		pr_debug("there is only one MFC sysmmu\n");
 	} else {
@@ -1197,6 +1199,7 @@ static int __mfc_register_resource(struct platform_device *pdev, struct mfc_dev 
 	hwfc = of_get_child_by_name(np, "hwfc");
 	if (hwfc) {
 		dev->hwfc_base = of_iomap(hwfc, 0);
+		of_node_put(hwfc);
 		if (dev->hwfc_base == NULL) {
 			dev->has_hwfc = 0;
 			dev_err(&pdev->dev, "failed to iomap hwfc address region\n");
@@ -1209,6 +1212,7 @@ static int __mfc_register_resource(struct platform_device *pdev, struct mfc_dev 
 	mmcache = of_get_child_by_name(np, "mmcache");
 	if (mmcache) {
 		dev->mmcache.base = of_iomap(mmcache, 0);
+		of_node_put(mmcache);
 		if (dev->mmcache.base == NULL) {
 			dev->has_mmcache = 0;
 			dev_err(&pdev->dev, "failed to iomap mmcache address region\n");
@@ -1573,6 +1577,8 @@ static void mfc_remove(struct platform_device *pdev)
 	iounmap(dev->regs_base);
 	release_mem_region(dev->mfc_mem->start, resource_size(dev->mfc_mem));
 	mfc_pm_final(dev);
+	kfree(dev->reg_buf);
+	kfree(dev->reg_val);
 	kfree(dev);
 	dev_dbg(&pdev->dev, "%s--\n", __func__);
 }
@@ -1766,3 +1772,4 @@ module_platform_driver(mfc_driver);
 
 MODULE_LICENSE("GPL");
 MODULE_AUTHOR("Kamil Debski <k.debski@samsung.com>");
+MODULE_IMPORT_NS(DMA_BUF);

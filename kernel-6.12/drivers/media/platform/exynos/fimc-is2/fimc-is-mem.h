@@ -14,7 +14,7 @@
 
 #include <linux/platform_device.h>
 #include <media/videobuf2-v4l2.h>
-#if defined(CONFIG_VIDEOBUF2_DMA_SG)
+#if IS_ENABLED(CONFIG_VIDEOBUF2_DMA_SG)
 #include <media/videobuf2-dma-sg.h>
 #endif
 #include "fimc-is-framemgr.h"

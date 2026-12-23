@@ -161,7 +161,7 @@ struct pmu_shub {
 	unsigned int reset_subcpu_shub;
 };
 
-#ifdef CONFIG_SENSORS_SSP
+#if IS_ENABLED(CONFIG_SENSORS_SSP)
 struct ssp_data;
 #endif
 
@@ -212,7 +212,7 @@ struct contexthub_ipc_info {
 #ifdef CONFIG_CONTEXTHUB_DEBUG
 	struct work_struct utc_work;
 #endif
-#ifdef CONFIG_SENSORS_SSP
+#if IS_ENABLED(CONFIG_SENSORS_SSP)
 	int sensor_ldo_en;
 	struct ssp_data *ssp_data;
 #endif
@@ -330,8 +330,10 @@ int contexthub_wakeup(struct contexthub_ipc_info *data, int evt);
 int contexthub_request(struct contexthub_ipc_info *ipc);
 void contexthub_release(struct contexthub_ipc_info *ipc);
 
-#ifdef CONFIG_SENSORS_SSP
+#if IS_ENABLED(CONFIG_SENSORS_SSP)
 int contexthub_get_token(struct contexthub_ipc_info *ipc);
 void contexthub_put_token(struct contexthub_ipc_info *ipc);
+void chub_ssp_dump_write_file(struct contexthub_ipc_info *ipc, void *dump_data,
+			      int dump_size, int err_type);
 #endif
 #endif

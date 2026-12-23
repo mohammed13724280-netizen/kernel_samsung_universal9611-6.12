@@ -26,7 +26,7 @@
 #include <media/v4l2-device.h>
 #include <media/v4l2-mem2mem.h>
 #include <media/v4l2-ctrls.h>
-#if defined(CONFIG_VIDEOBUF2_DMA_SG)
+#if IS_ENABLED(CONFIG_VIDEOBUF2_DMA_SG)
 #include <media/videobuf2-dma-sg.h>
 #endif
 #include "camerapp-video.h"
@@ -317,7 +317,7 @@ void camerapp_gdc_sfr_dump(void __iomem *base_addr);
 u32 camerapp_hw_gdc_get_intr_status_and_clear(void __iomem *base_addr);
 void camerapp_gdc_grid_setting(struct gdc_dev *gdc);
 
-#ifdef CONFIG_VIDEOBUF2_DMA_SG
+#if IS_ENABLED(CONFIG_VIDEOBUF2_DMA_SG)
 static inline dma_addr_t gdc_get_dma_address(struct vb2_buffer *vb2_buf, u32 plane)
 {
 	return sg_dma_address(vb2_dma_sg_plane_desc(vb2_buf, plane)->sgl) +

@@ -34,7 +34,7 @@ int fimc_is_ois_write(struct i2c_client *client,
 		ret = -EIO;
 		return ret;
 	}
-	i2c_info("I2CR08(%d) : 0x%04X%04X\n", client->addr, addr, val);
+	i2c_info("I2CR08(%d) : 0x%04X%04X\n", client->addr, addr, data);
 
 	return ret;
 }
@@ -80,6 +80,14 @@ int fimc_is_ois_read_multi(struct i2c_client *client,
 	u8 wbuf[2] = {0,};
 	struct i2c_msg msg[2];
 
+	if (!client->adapter) {
+		pr_err("Could not find adapter!\n");
+		return -ENODEV;
+	}
+
+	if (size > sizeof(rxbuf))
+		return -EINVAL;
+
 	wbuf[0] = (addr & 0xff00) >> 8;
 	wbuf[1] = (addr & 0xff);
 
@@ -114,6 +122,14 @@ int fimc_is_ois_write_multi(struct i2c_client *client, u16 addr,
 	int i = 0;
 	struct i2c_msg msg[2];
 	u8 wbuf[258] = {0,};
+
+	if (!client->adapter) {
+		pr_err("Could not find adapter!\n");
+		return -ENODEV;
+	}
+
+	if (size < 2 || size > sizeof(wbuf))
+		return -EINVAL;
 
 	wbuf[0] = (addr & 0xFF00) >> 8;
 	wbuf[1] = (addr & 0xFF);

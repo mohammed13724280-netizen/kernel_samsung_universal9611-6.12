@@ -29,6 +29,7 @@
 #include <linux/devfreq.h>
 #include <linux/kobject.h>
 #include <linux/pm_qos.h>
+#include <linux/pm_runtime.h>
 #include <linux/sysfs.h>
 #if IS_ENABLED(CONFIG_DEVFREQ_THERMAL)
 #include <linux/devfreq_cooling.h>
@@ -159,12 +160,24 @@ kbase_devfreq_target(struct device *dev, unsigned long *target_freq, u32 flags)
 	/*
 	 * Do not touch regulators, CMU_G3D PLL, or QoS while pd-g3d is powered
 	 * off (otherwise clk_set_rate -> g3d_relock_pll causes a synchronous
-	 * external abort). Leave current_nominal_freq untouched so HW and SW
-	 * stay in sync on the next power-on.
+	 * external abort). Hold a runtime PM reference across the entire
+	 * transition so pd-g3d cannot power down concurrently.
 	 */
-	if (!READ_ONCE(kbdev->pm.backend.gpu_powered)) {
+	if (pm_runtime_get_if_in_use(kbdev->dev) <= 0) {
 		*target_freq = kbdev->current_nominal_freq;
 		return 0;
+	}
+	if (!READ_ONCE(kbdev->pm.backend.gpu_powered)) {
+		pm_runtime_put_noidle(kbdev->dev);
+		*target_freq = kbdev->current_nominal_freq;
+		return 0;
+	}
+
+	if (nominal_freq > kbdev->current_nominal_freq) {
+		kbase_exynos_qos_update(nominal_freq);
+		if (nominal_freq >= 764000000UL &&
+		    kbdev->current_nominal_freq < 764000000UL)
+			kbase_exynos_qos_egl_boost();
 	}
 
 #if IS_ENABLED(CONFIG_REGULATOR)
@@ -195,6 +208,7 @@ kbase_devfreq_target(struct device *dev, unsigned long *target_freq, u32 flags)
 			} else {
 				dev_err(dev, "Failed to increase voltage (%d) (target %lu)\n",
 					err, volts[i]);
+				pm_runtime_put_autosuspend(kbdev->dev);
 				return err;
 			}
 		}
@@ -214,6 +228,9 @@ kbase_devfreq_target(struct device *dev, unsigned long *target_freq, u32 flags)
 			} else {
 				dev_err(dev, "Failed to set clock %lu (target %lu)\n",
 					freqs[i], *target_freq);
+				if (nominal_freq > kbdev->current_nominal_freq)
+					kbase_exynos_qos_update(kbdev->current_nominal_freq);
+				pm_runtime_put_autosuspend(kbdev->dev);
 				return err;
 			}
 		}
@@ -235,6 +252,7 @@ kbase_devfreq_target(struct device *dev, unsigned long *target_freq, u32 flags)
 			} else {
 				dev_err(dev, "Failed to decrease voltage (%d) (target %lu)\n",
 					err, volts[i]);
+				pm_runtime_put_autosuspend(kbdev->dev);
 				return err;
 			}
 		}
@@ -248,14 +266,14 @@ kbase_devfreq_target(struct device *dev, unsigned long *target_freq, u32 flags)
 		kbdev->current_nominal_freq = nominal_freq;
 		kbdev->current_core_mask = core_mask;
 
-		if (READ_ONCE(kbdev->pm.backend.gpu_powered)) {
+		if (nominal_freq <= prev_freq &&
+		    READ_ONCE(kbdev->pm.backend.gpu_powered))
 			kbase_exynos_qos_update(nominal_freq);
-			if (nominal_freq >= 764000000UL && prev_freq < 764000000UL)
-				kbase_exynos_qos_egl_boost();
-		}
 	}
 
 	KBASE_TLSTREAM_AUX_DEVFREQ_TARGET(kbdev, (u64)nominal_freq);
+
+	pm_runtime_put_autosuspend(kbdev->dev);
 
 	return 0;
 }
@@ -356,6 +374,7 @@ static int kbase_devfreq_init_freq_table(struct kbase_device *kbdev,
 		}
 		dev_info(kbdev->dev, "suspend clock %lu from slowest", freq);
 		kbdev->pm.backend.gpu_clock_suspend_freq = freq;
+		dev_pm_opp_put(opp);
 	}
 
 	return 0;
@@ -438,14 +457,18 @@ static int kbase_devfreq_init_core_mask_table(struct kbase_device *kbdev)
 
 	if (!opp_node)
 		return 0;
-	if (!of_device_is_compatible(opp_node, "operating-points-v2-mali"))
+	if (!of_device_is_compatible(opp_node, "operating-points-v2-mali")) {
+		of_node_put(opp_node);
 		return 0;
+	}
 
 	count = dev_pm_opp_get_opp_count(kbdev->dev);
 	kbdev->devfreq_table = kmalloc_array(count,
 			sizeof(struct kbase_devfreq_opp), GFP_KERNEL);
-	if (!kbdev->devfreq_table)
+	if (!kbdev->devfreq_table) {
+		of_node_put(opp_node);
 		return -ENOMEM;
+	}
 
 	for_each_available_child_of_node(opp_node, node) {
 		const void *core_count_p;
@@ -512,6 +535,8 @@ static int kbase_devfreq_init_core_mask_table(struct kbase_device *kbdev)
 
 				if (!core) {
 					dev_err(kbdev->dev, "OPP has more cores than GPU\n");
+					of_node_put(node);
+					of_node_put(opp_node);
 					return -ENODEV;
 				}
 
@@ -522,6 +547,8 @@ static int kbase_devfreq_init_core_mask_table(struct kbase_device *kbdev)
 
 		if (!core_mask) {
 			dev_err(kbdev->dev, "OPP has invalid core mask of 0\n");
+			of_node_put(node);
+			of_node_put(opp_node);
 			return -ENODEV;
 		}
 
@@ -551,6 +578,7 @@ static int kbase_devfreq_init_core_mask_table(struct kbase_device *kbdev)
 	}
 
 	kbdev->num_opps = i;
+	of_node_put(opp_node);
 
 	return 0;
 #endif /* CONFIG_OF */
@@ -1068,7 +1096,7 @@ int kbase_devfreq_init(struct kbase_device *kbdev)
 	dp = &kbdev->devfreq_profile;
 
 	dp->initial_freq = kbdev->current_freqs[0];
-	dp->polling_ms = 10;
+	dp->polling_ms = 30;
 	dp->timer = DEVFREQ_TIMER_DELAYED;
 	dp->target = kbase_devfreq_target;
 	dp->get_dev_status = kbase_devfreq_status;
@@ -1093,14 +1121,16 @@ int kbase_devfreq_init(struct kbase_device *kbdev)
 #endif
 
 	err = kbase_devfreq_init_core_mask_table(kbdev);
-	if (err)
+	if (err) {
+		kbase_devfreq_term_core_mask_table(kbdev);
 		goto init_core_mask_table_failed;
+	}
 
 	err = devm_devfreq_add_governor(kbdev->dev,
 					&kbase_devfreq_interactive_gov);
 	if (err && err != -EEXIST) {
 		dev_err(kbdev->dev, "Fail to add interactive governor(%d)", err);
-		goto init_core_mask_table_failed;
+		goto devfreq_add_dev_failed;
 	}
 
 	kbdev->devfreq = devfreq_add_device(kbdev->dev, dp,

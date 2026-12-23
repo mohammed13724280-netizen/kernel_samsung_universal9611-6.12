@@ -71,11 +71,8 @@
 #define DSIM_INTSRC_VT_STATUS			BIT(13)
 #define DSIM_INTMSK				0x0054
 #define DSIM_INT_ENABLE_MASK						\
-	(DSIM_INTSRC_SW_RST_RELEASE | DSIM_INTSRC_SFR_PL_FIFO_EMPTY |	\
-	 DSIM_INTSRC_SFR_PH_FIFO_EMPTY | DSIM_INTSRC_FRAME_DONE |	\
-	 DSIM_INTSRC_INVALID_SFR_VALUE | DSIM_INTSRC_UNDER_RUN |	\
-	 DSIM_INTSRC_RX_DATA_DONE | DSIM_INTSRC_ERR_RX_ECC |		\
-	 DSIM_INTSRC_VT_STATUS)
+	(DSIM_INTSRC_INVALID_SFR_VALUE | DSIM_INTSRC_UNDER_RUN |	\
+	 DSIM_INTSRC_RX_DATA_DONE | DSIM_INTSRC_ERR_RX_ECC)
 #define DSIM_PKTHDR				0x0058
 #define DSIM_PAYLOAD				0x005c
 #define DSIM_RXFIFO				0x0060
@@ -243,6 +240,11 @@ static ssize_t exynos9610_dsim_transfer(struct mipi_dsi_host *host,
 
 	mutex_lock(&dsim->cmd_lock);
 
+	if (!dsim->enabled) {
+		ret = -ENODEV;
+		goto out_unlock;
+	}
+
 	if (!(msg->flags & MIPI_DSI_MSG_USE_LPM))
 		exynos9610_dsim_enable_hs_clk(dsim);
 
@@ -254,9 +256,15 @@ static ssize_t exynos9610_dsim_transfer(struct mipi_dsi_host *host,
 	writel(esc, dsim->regs + DSIM_ESCMODE);
 
 	if (msg->rx_len && msg->rx_buf) {
-		while (!(readl(dsim->regs + DSIM_FIFOCTRL) &
+		int drain = 32;
+
+		while (drain-- > 0 &&
+		       !(readl(dsim->regs + DSIM_FIFOCTRL) &
 			 DSIM_FIFOCTRL_EMPTY_RX))
 			readl(dsim->regs + DSIM_RXFIFO);
+		if (drain < 0)
+			dev_warn_ratelimited(dsim->dev,
+					     "DSIM RX FIFO did not empty before transfer\n");
 	}
 
 	if (msg->rx_len && msg->rx_buf &&
@@ -325,6 +333,13 @@ static ssize_t exynos9610_dsim_transfer(struct mipi_dsi_host *host,
 		if (!(readl(dsim->regs + DSIM_FIFOCTRL) &
 		      DSIM_FIFOCTRL_EMPTY_RX)) {
 			u32 hdr_rx = readl(dsim->regs + DSIM_RXFIFO);
+			int eotp_skip = 4;
+
+			while ((hdr_rx & 0x3f) == MIPI_DSI_RX_END_OF_TRANSMISSION &&
+			       eotp_skip-- > 0 &&
+			       !(readl(dsim->regs + DSIM_FIFOCTRL) &
+				 DSIM_FIFOCTRL_EMPTY_RX))
+				hdr_rx = readl(dsim->regs + DSIM_RXFIFO);
 
 			if ((hdr_rx & 0x3f) == MIPI_DSI_RX_GENERIC_SHORT_READ_RESPONSE_1BYTE ||
 			    (hdr_rx & 0x3f) == MIPI_DSI_RX_DCS_SHORT_READ_RESPONSE_1BYTE) {
@@ -486,8 +501,16 @@ static void exynos9610_dsim_save_boot_state(struct exynos9610_dsim *dsim)
 {
 	int i;
 
-	if (dsim->aclk)
-		clk_prepare_enable(dsim->aclk);
+	if (dsim->aclk) {
+		int ret = clk_prepare_enable(dsim->aclk);
+
+		if (ret) {
+			dev_warn(dsim->dev,
+				 "failed to enable aclk for boot state save: %d\n",
+				 ret);
+			return;
+		}
+	}
 
 	if (dsim->disp_ss)
 		regmap_read(dsim->disp_ss, DISP_DPU_MIPI_PHY_CON,
@@ -562,10 +585,13 @@ static void exynos9610_dsim_reinit(struct exynos9610_dsim *dsim)
 	if (!dsim->state_saved)
 		return;
 
+	clk_pre = readl(dsim->regs + DSIM_CLK_CTRL) & ~DSIM_CLK_CTRL_CLOCK_SEL;
+	writel(clk_pre, dsim->regs + DSIM_CLK_CTRL);
+
 	if (dsim->disp_ss) {
-		regmap_write(dsim->disp_ss, DISP_DPU_MIPI_PHY_CON,
-			     dsim->saved_phy_con &
-			     ~(SEL_RESET_DPHY_MASK | M_RESETN_M4S4_TOP_MASK));
+		regmap_update_bits(dsim->disp_ss, DISP_DPU_MIPI_PHY_CON,
+				   SEL_RESET_DPHY_MASK | M_RESETN_M4S4_TOP_MASK,
+				   0);
 	}
 
 	exynos9610_dsim_sw_reset(dsim);
@@ -606,9 +632,9 @@ static void exynos9610_dsim_reinit(struct exynos9610_dsim *dsim)
 	       dsim->regs + DSIM_SWRST);
 
 	if (dsim->disp_ss) {
-		regmap_write(dsim->disp_ss, DISP_DPU_MIPI_PHY_CON,
-			     (dsim->saved_phy_con & ~SEL_RESET_DPHY_MASK) |
-			     M_RESETN_M4S4_TOP_MASK);
+		regmap_update_bits(dsim->disp_ss, DISP_DPU_MIPI_PHY_CON,
+				   SEL_RESET_DPHY_MASK | M_RESETN_M4S4_TOP_MASK,
+				   M_RESETN_M4S4_TOP_MASK);
 	}
 	udelay(400);
 
@@ -673,15 +699,26 @@ static void exynos9610_dsim_bridge_pre_enable(struct drm_bridge *bridge,
 	      DSIM_LINK_STATUS3_PLL_STABLE)) {
 		exynos9610_dsim_reinit(dsim);
 	} else {
+		u32 dphy_val;
+		int ret;
+
 		if (dsim->disp_ss)
-			regmap_write(dsim->disp_ss, DISP_DPU_MIPI_PHY_CON,
-				     (dsim->saved_phy_con & ~SEL_RESET_DPHY_MASK) |
-				     M_RESETN_M4S4_TOP_MASK);
+			regmap_update_bits(dsim->disp_ss, DISP_DPU_MIPI_PHY_CON,
+					   SEL_RESET_DPHY_MASK, 0);
 		clk_ctrl = readl(dsim->regs + DSIM_CLK_CTRL);
 		clk_ctrl |= DSIM_CLK_CTRL_ESCCLK_EN | DSIM_CLK_CTRL_WORDCLK_EN |
 			    DSIM_CLK_CTRL_TX_REQUEST_HSCLK |
 			    (dsim->saved_clk_ctrl & DSIM_CLK_CTRL_CLKLANE_ONOFF);
 		writel(clk_ctrl, dsim->regs + DSIM_CLK_CTRL);
+
+		ret = readl_poll_timeout_atomic(dsim->regs + DSIM_DPHY_STATUS,
+						dphy_val,
+						dphy_val & DSIM_DPHY_STATUS_TX_READY_HS_CLK,
+						10, 10000);
+		if (ret)
+			dev_err(dsim->dev,
+				"DSIM handoff HS clk ready timeout (dphy=0x%x)\n",
+				dphy_val);
 	}
 
 	writel(0xffffffff, dsim->regs + DSIM_INTSRC);
@@ -818,8 +855,20 @@ static int exynos9610_dsim_probe(struct platform_device *pdev)
 	if (IS_ERR(dsim->phy))
 		return dev_err_probe(dev, PTR_ERR(dsim->phy),
 				     "failed to get dsim_dphy\n");
-	phy_init(dsim->phy);
-	phy_power_on(dsim->phy);
+	{
+		int ret;
+
+		ret = phy_init(dsim->phy);
+		if (ret)
+			return dev_err_probe(dev, ret,
+					     "failed to init dsim_dphy\n");
+		ret = phy_power_on(dsim->phy);
+		if (ret) {
+			phy_exit(dsim->phy);
+			return dev_err_probe(dev, ret,
+					     "failed to power on dsim_dphy\n");
+		}
+	}
 	dsim->phy_powered = true;
 	exynos9610_dsim_save_boot_state(dsim);
 
@@ -832,6 +881,8 @@ static int exynos9610_dsim_probe(struct platform_device *pdev)
 				       exynos9610_dsim_irq_handler,
 				       0, dev_name(dev), dsim);
 		if (ret) {
+			phy_power_off(dsim->phy);
+			phy_exit(dsim->phy);
 			dev_err(dev, "failed to request dsim irq: %d\n", ret);
 			return ret;
 		}
@@ -852,6 +903,13 @@ static void exynos9610_dsim_remove(struct platform_device *pdev)
 
 	component_del(&pdev->dev, &exynos9610_dsim_component_ops);
 	drm_bridge_remove(&dsim->bridge);
+	if (dsim->phy) {
+		if (dsim->phy_powered) {
+			phy_power_off(dsim->phy);
+			dsim->phy_powered = false;
+		}
+		phy_exit(dsim->phy);
+	}
 }
 
 static const struct of_device_id exynos9610_dsim_of_match[] = {

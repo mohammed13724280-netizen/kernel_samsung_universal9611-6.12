@@ -34,7 +34,9 @@ snd-soc-sec-audio-y := sec_audio_sysfs.o sec_audio_debug.o
 
 obj-$(CONFIG_SND_SOC_SAMSUNG_ABOX) += abox/
 obj-$(CONFIG_SND_SOC_SAMSUNG_VOGUE_RT5665) += snd-soc-vogue-rt5665.o
+ifneq ($(CONFIG_SND_SOC_SAMSUNG_ABOX),m)
 obj-$(CONFIG_SND_SOC_SAMSUNG_AUDIO) += snd-soc-sec-audio.o
+endif
 
 obj-$(CONFIG_SND_SOC_SAMSUNG_SMDK_WM8994) += snd-soc-smdk-wm8994.o
 obj-$(CONFIG_SND_SOC_SNOW) += snd-soc-snow.o

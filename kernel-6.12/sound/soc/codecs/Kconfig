@@ -1624,7 +1624,7 @@ config SND_SOC_RT1320_SDW
 	select REGMAP_SOUNDWIRE_MBQ
 
 config SND_RICHTEK_SPM
-	bool "Richtek SPM Class"
+	tristate "Richtek SPM Class"
 	default y if SND_SOC_RT5510
 	help
 	  Say Y here to enable Richtek SPM Class support.

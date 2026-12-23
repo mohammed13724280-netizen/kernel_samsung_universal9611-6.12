@@ -682,7 +682,7 @@ static void a96t3x6_debug_work_func(struct work_struct *work)
 #endif
 	}
 
-	schedule_delayed_work(&data->debug_work, msecs_to_jiffies(2000));
+	schedule_delayed_work(&data->debug_work, msecs_to_jiffies(10000));
 }
 
 static void a96t3x6_set_debug_work(struct a96t3x6_data *data, u8 enable,

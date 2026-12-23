@@ -164,3 +164,26 @@ void ssp_set_firmware_name(void *ssp_data, const char *fw_name)
 	struct ssp_data *data = ssp_data;
 	strcpy(data->fw_name, fw_name);
 }
+
+static const struct ssp_ops exynos_ssp_ops = {
+	.probe = ssp_device_probe,
+	.remove = ssp_device_remove,
+	.suspend = ssp_device_suspend,
+	.resume = ssp_device_resume,
+	.platform_init = ssp_platform_init,
+	.set_firmware_name = ssp_set_firmware_name,
+	.start_refresh_task = ssp_platform_start_refrsh_task,
+	.download_firmware = ssp_download_firmware,
+	.handle_recv_packet = ssp_handle_recv_packet,
+	.dump_write_file = ssp_dump_write_file,
+};
+
+int ssp_platform_register_ops(void)
+{
+	return chub_register_ssp_ops(&exynos_ssp_ops);
+}
+
+void ssp_platform_unregister_ops(void)
+{
+	chub_unregister_ssp_ops(&exynos_ssp_ops);
+}

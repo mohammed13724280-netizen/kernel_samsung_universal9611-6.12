@@ -25,9 +25,18 @@
 #include "fimc-is-device-sensor-peri.h"
 #include "fimc-is-core.h"
 
-#ifdef CONFIG_LEDS_SM5713
+#if IS_ENABLED(CONFIG_LEDS_SM5713)
 #include <linux/mfd/sm5713.h>
-extern int32_t sm5713_fled_mode_ctrl(u8 fled_index, int state);
+static int32_t (*p_sm5713_fled_mode_ctrl)(u8 fled_index, int state);
+int32_t fimc_is_sm5713_fled_mode_ctrl(u8 fled_index, int state)
+{
+	if (!p_sm5713_fled_mode_ctrl)
+		p_sm5713_fled_mode_ctrl = symbol_get(sm5713_fled_mode_ctrl);
+	if (!p_sm5713_fled_mode_ctrl)
+		return -ENODEV;
+	return p_sm5713_fled_mode_ctrl(fled_index, state);
+}
+#define sm5713_fled_mode_ctrl fimc_is_sm5713_fled_mode_ctrl
 #endif
 
 static int flash_sm5713_init(struct v4l2_subdev *subdev, u32 val)
@@ -70,7 +79,7 @@ static int sensor_sm5713_flash_control(struct v4l2_subdev *subdev, enum flash_mo
 		mode == CAM2_FLASH_MODE_SINGLE ? "FLASH" : "TORCH",
 		intensity);
 
-#ifdef CONFIG_LEDS_SM5713
+#if IS_ENABLED(CONFIG_LEDS_SM5713)
 	if (mode == CAM2_FLASH_MODE_OFF) {
 		ret = sm5713_fled_mode_ctrl(SM5713_FLED_INDEX_1, SM5713_FLED_MODE_OFF);
 		if (ret)
@@ -337,7 +346,11 @@ static struct platform_driver sensor_flash_sm5713_platform_driver = {
 	}
 };
 
+#ifdef MODULE
+int __init sensor_flash_sm5713_init(void)
+#else
 static int __init sensor_flash_sm5713_init(void)
+#endif
 {
 	int ret;
 
@@ -348,4 +361,6 @@ static int __init sensor_flash_sm5713_init(void)
 
 	return ret;
 }
+#ifndef MODULE
 late_initcall_sync(sensor_flash_sm5713_init);
+#endif

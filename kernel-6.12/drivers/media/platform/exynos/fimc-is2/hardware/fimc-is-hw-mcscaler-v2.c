@@ -790,6 +790,9 @@ static int fimc_is_hw_mcsc_shot(struct fimc_is_hw_ip *hw_ip, struct fimc_is_fram
 
 	hw_mcsc->back_param = param;
 
+	if (test_bit(FIMC_IS_GROUP_OTF_INPUT, &head->state) && !start_flag)
+		fimc_is_scaler_set_shadow_ctrl(hw_ip->regs, hw_ip->id, SHADOW_WRITE_START);
+
 	spin_lock_irqsave(&mcsc_out_slock, flag);
 
 	fimc_is_hw_mcsc_update_param(hw_ip, mcs_param, instance);

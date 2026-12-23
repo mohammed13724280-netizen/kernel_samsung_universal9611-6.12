@@ -297,7 +297,7 @@ static void fimc_is_hw_vra_reset(struct fimc_is_hw_ip *hw_ip)
 	fimc_is_vra_chain1_set_clear_intr(hw_ip->regs, all_intr);
 }
 
-static int fimc_is_hw_vra_open(struct fimc_is_hw_ip *hw_ip, u32 instance,
+static __nocfi int fimc_is_hw_vra_open(struct fimc_is_hw_ip *hw_ip, u32 instance,
 	struct fimc_is_group *group)
 {
 	int ret = 0;

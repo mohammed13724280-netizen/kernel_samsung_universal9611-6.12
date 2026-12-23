@@ -47,7 +47,7 @@
 #define SM5713_MUIC_SW_OPEN		0x0
 #define SM5713_MUIC_SW_USB		0x9
 
-#define SM5713_MUIC_POLL_PERIOD		msecs_to_jiffies(1000)
+#define SM5713_MUIC_POLL_PERIOD		msecs_to_jiffies(2000)
 
 struct sm5713_muic {
 	struct device *dev;

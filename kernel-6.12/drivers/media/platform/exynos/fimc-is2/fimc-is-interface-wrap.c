@@ -454,7 +454,7 @@ void fimc_is_itf_sudden_stop_wrap(struct fimc_is_device_ischain *device, u32 ins
 	return;
 }
 
-int fimc_is_itf_power_down_wrap(struct fimc_is_interface *interface, u32 instance)
+__nocfi int fimc_is_itf_power_down_wrap(struct fimc_is_interface *interface, u32 instance)
 {
 	int ret = 0;
 	struct fimc_is_core *core;
@@ -495,7 +495,7 @@ int fimc_is_itf_sys_ctl_wrap(struct fimc_is_device_ischain *device,
 	return ret;
 }
 
-int fimc_is_itf_sensor_mode_wrap(struct fimc_is_device_ischain *device,
+__nocfi int fimc_is_itf_sensor_mode_wrap(struct fimc_is_device_ischain *device,
 	struct fimc_is_sensor_cfg *cfg)
 {
 #ifdef USE_RTA_BINARY

@@ -222,7 +222,11 @@ static ssize_t ionfd2phys_id_show(struct device *dev, struct device_attribute *a
 
 static DEVICE_ATTR(ionfd2phys_id, S_IRUGO, ionfd2phys_id_show, NULL);
 
+#ifdef MODULE
+int __init ionfd2phys_init(void)
+#else
 static int __init ionfd2phys_init(void)
+#endif
 {
 	int ret;
 
@@ -258,8 +262,10 @@ static void __exit ionfd2phys_exit(void)
 	tz_cdev_unregister(&ionfd2phys_cdev);
 }
 
+#ifndef MODULE
 module_init(ionfd2phys_init);
 module_exit(ionfd2phys_exit);
+#endif
 
 MODULE_LICENSE("GPL");
 MODULE_AUTHOR("Artem Kuzin <a.kuzin@samsung.com>");

@@ -247,7 +247,7 @@ static const struct of_device_id samsung_abox_synchronized_ipc_match[] = {
 };
 MODULE_DEVICE_TABLE(of, samsung_abox_synchronized_ipc_match);
 
-static struct platform_driver samsung_abox_synchronized_ipc_driver = {
+struct platform_driver samsung_abox_synchronized_ipc_driver = {
 	.probe  = samsung_abox_synchronized_ipc_probe,
 	.remove = samsung_abox_synchronized_ipc_remove,
 	.driver = {
@@ -256,7 +256,9 @@ static struct platform_driver samsung_abox_synchronized_ipc_driver = {
 	.of_match_table = of_match_ptr(samsung_abox_synchronized_ipc_match),
 	},
 };
+#ifndef MODULE
 module_platform_driver(samsung_abox_synchronized_ipc_driver);
+#endif
 
 /* Module information */
 MODULE_AUTHOR("SeokYoung Jang, <quartz.jang@samsung.com>");

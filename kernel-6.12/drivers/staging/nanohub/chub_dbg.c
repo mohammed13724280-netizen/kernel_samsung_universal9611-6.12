@@ -21,7 +21,7 @@
 #ifdef CONFIG_CHRE_SENSORHUB_HAL
 #include "main.h"
 #endif
-#ifdef CONFIG_SENSORS_SSP
+#if IS_ENABLED(CONFIG_SENSORS_SSP)
 #include "../../sensorhub/ssp_platform.h"
 #define SUPPORT_DUMP_ON_DRIVER
 #endif
@@ -173,8 +173,8 @@ void chub_dbg_dump_hw(struct contexthub_ipc_info *ipc, enum chub_err_type reason
 #ifdef CONFIG_CHRE_SENSORHUB_HAL
 	nanohub_add_dump_request(ipc->data);
 #endif
-#ifdef CONFIG_SENSORS_SSP
-	ssp_dump_write_file(ipc->ssp_data, &p_dbg_dump->sram[p_dbg_dump->sram_start], ipc_get_chub_mem_size(), reason);
+#if IS_ENABLED(CONFIG_SENSORS_SSP)
+	chub_ssp_dump_write_file(ipc, &p_dbg_dump->sram[p_dbg_dump->sram_start], ipc_get_chub_mem_size(), reason);
 #endif
 
 #ifdef SUPPORT_DUMP_ON_DRIVER
