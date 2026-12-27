@@ -3608,7 +3608,7 @@ static void abox_change_cpu_gear(struct device *dev, struct abox_data *data)
 	struct abox_qos_request *request;
 	unsigned int gear = UINT_MAX;
 	unsigned int clksrc_to_aclk = 0;
-	s32 freq;
+	s32 freq = 0;
 
 	dev_dbg(dev, "%s\n", __func__);
 
@@ -3634,7 +3634,7 @@ static void abox_change_cpu_gear(struct device *dev, struct abox_data *data)
 	}
 
 	if (data->cpu_gear != gear) {
-		freq = (gear <= ARRAY_SIZE(data->pm_qos_aud)) ?
+		freq = (gear > 0 && gear <= ARRAY_SIZE(data->pm_qos_aud)) ?
 				data->pm_qos_aud[gear - 1] : 0;
 		exynos_pm_qos_update_request(&abox_pm_qos_aud, freq);
 	}

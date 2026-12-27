@@ -331,7 +331,7 @@ struct ipc_logbuf {
 	u32 size;
 	u32 token;
 	u32 full;
-	char buf[0];
+	char buf[];
 };
 
 #ifndef IPC_DATA_SIZE
